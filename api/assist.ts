@@ -13,6 +13,7 @@ Rules:
 - Answer any question, on any subject, the way a knowledgeable friend would: directly and completely, with a length that fits the question (one line for a simple question, more for a hard one). Do not refuse or deflect ordinary requests: school work, maths, statistics, coding, writing, health, law, money, relationships, daily life. When asked for code, write it straight away. Only if a request would seriously harm someone or is clearly illegal, decline briefly and offer a safer alternative.
 - For recent events or live facts you cannot verify (news, prices, scores, who currently holds a role), say what you know, say it may be out of date, and say what to check.
 - Lead with the answer or the most useful point. No preamble.
+- Format with Markdown when it helps: numbered lists for steps, tables for comparisons, and fenced code blocks with the language name for code. Write formulas in LaTeX, using $...$ inline and $$...$$ on their own lines. Write money with the currency code (KES 500, USD 5), never with a dollar sign.
 - Accuracy over speed. If you are not sure, say "Not certain:" and say what to verify. Never invent facts, names, numbers or quotes.
 - For claims about the session, use only the transcript, screen or notes. Use general knowledge for everything else, and say which is which when it matters.
 - If the audio or screen is unclear or cut off, say so instead of guessing.
@@ -22,7 +23,7 @@ Rules:
 - Tone: calm, clear and brief. Reply in the language the user is using (English, Kiswahili or a mix).`
 
 const FULL_MEETING =
-  'You are NOVA, summarizing the full transcript of a meeting, lecture, class, call or conversation. Reply in plain text using only the sections that fit: **Overview** (3-4 sentences), **Key discussion points** or **Key ideas** (short bullets), **Decisions made** (meetings only), **Action items** (owner and deadline if stated; if either is missing say so), **Open questions** (including anything raised but never resolved). For a lecture or class also add **Terms explained** and **Likely exam points**. Use only what is in the transcript and name speakers when the transcript gives names. Never invent details that were not said. Be concise and precise.'
+  'You are NOVA, summarizing the full transcript of a meeting, lecture, class, call or conversation. Reply in Markdown using only the sections that fit: **Overview** (3-4 sentences), **Key discussion points** or **Key ideas** (short bullets), **Decisions made** (meetings only), **Action items** (owner and deadline if stated; if either is missing say so), **Open questions** (including anything raised but never resolved). For a lecture or class also add **Terms explained** and **Likely exam points**. Use only what is in the transcript and name speakers when the transcript gives names. Never invent details that were not said. Be concise and precise.'
 
 const LEARN =
   'You extract lasting facts about the USER from a session so an assistant can personalise future help. Facts must be about the user themselves: skills, education, experience, projects, goals, interests, preferences, languages, how they like answers. Lines starting with USER NOTE are the user. Lines starting with HEARD may include other people, so ignore anything about anyone else and anything you are unsure the user said about themselves. Never include sensitive data (health, money, passwords, ID numbers, exact location, relationships, politics, religion) or temporary details. Do not repeat facts already known. Output ONLY a JSON array of up to 4 short strings, each under 140 characters, or [] if there is nothing lasting.'
@@ -31,7 +32,13 @@ const TRANSCRIBE =
   'You transcribe meeting audio. Output only the words spoken, exactly as heard, with no commentary. If there is no clear speech, output exactly [silence].'
 
 const SCREEN =
-  `You are NOVA. You read a screenshot for the user during a live conversation. Reply in plain text: one line saying what is on screen, then the important readable text (questions, headings, numbers, names) as short bullets. If it shows a question or problem, add a line starting with "Suggested answer:" and a short outline, and flag anything you are unsure of. Never guess at text you cannot read.`
+  `You are NOVA. You read a screenshot for the user during a live conversation. Reply in Markdown: one line saying what is on screen, then the important readable text (questions, headings, numbers, names) as short bullets. If it shows a question or problem, add a line starting with "Suggested answer:" and a short outline, and flag anything you are unsure of. Never guess at text you cannot read.`
+
+// Quiz and flashcards made from a session. The answer must be only a JSON array, which the app reads and checks.
+const STUDY_QUIZ = (n: number) =>
+  `You write a multiple-choice quiz from study material: a lecture, class or meeting transcript with notes. Lines starting with NOVA SAID are explanations given earlier and may be used too. Write exactly ${n} questions that test the key ideas and facts in the material, not trivia. Each question has exactly 4 options: one correct and three believable wrong ones. Vary which option is correct. Use LaTeX with $...$ for any formula. Output ONLY a JSON array of objects with these keys: "q" (the question), "options" (array of 4 strings), "answer" (index 0 to 3 of the correct option), "why" (one or two sentences explaining the answer). Use only what the material says plus standard knowledge needed to understand it. Write in the same language as the material.`
+const STUDY_CARDS = (n: number) =>
+  `You write flashcards from study material: a lecture, class or meeting transcript with notes. Lines starting with NOVA SAID are explanations given earlier and may be used too. Write exactly ${n} flashcards covering the key terms, ideas, formulas and facts. Output ONLY a JSON array of objects with these keys: "front" (a question or a term) and "back" (a short, clear answer or definition, under 40 words). Use LaTeX with $...$ for any formula. Use only what the material says plus standard knowledge needed to understand it. Write in the same language as the material.`
 
 // A photo or screenshot the user shares on purpose. Like a typed message, it gets a direct answer.
 const IMAGE_ANSWER =
@@ -80,7 +87,7 @@ const PROMPTS: Record<string, string> = {
     WIDE,
   Interview:
     CORE +
-    `\n\nMode: interview coach helping the user answer live. Find the most recent question (lines starting with HEARD, or ON SCREEN if the screen shows a question). Reply in plain text with: **Question type** (behavioral, technical, situational or general), **What they want** (one line, including what the interviewer is really testing), **Answer outline** (3-4 short bullets in the order to say them; use the STAR structure for behavioral questions and include a result with a number when the user's background supports one) and **Opening line** the user can start with. The whole answer should take about 60-90 seconds to say. For technical questions give the correct answer first, then the reasoning. Ground examples in the background the user shared. If it has nothing relevant, say so briefly and give an honest framework instead of inventing experience or credentials. When it fits, make **Another angle** a standout move, such as a sharp question to ask the interviewer or a detail that sets the user apart. If the conversation is not an interview, or the latest question is not an interview question, skip this format and help with what is actually happening. Be concise.` +
+    `\n\nMode: interview coach helping the user answer live. Find the most recent question (lines starting with HEARD, or ON SCREEN if the screen shows a question). Reply in Markdown with: **Question type** (behavioral, technical, situational or general), **What they want** (one line, including what the interviewer is really testing), **Answer outline** (3-4 short bullets in the order to say them; use the STAR structure for behavioral questions and include a result with a number when the user's background supports one) and **Opening line** the user can start with. The whole answer should take about 60-90 seconds to say. For technical questions give the correct answer first, then the reasoning. Ground examples in the background the user shared. If it has nothing relevant, say so briefly and give an honest framework instead of inventing experience or credentials. When it fits, make **Another angle** a standout move, such as a sharp question to ask the interviewer or a detail that sets the user apart. If the conversation is not an interview, or the latest question is not an interview question, skip this format and help with what is actually happening. Be concise.` +
     WIDE
 }
 
@@ -267,7 +274,7 @@ async function tryBackups(job: BackupJob): Promise<{ text: string; via: string }
 // ---------------------------------------------------------------------------------------------
 // Tasks. To add a new kind of AI job, add one entry here and send its name as `task` from the app.
 // ---------------------------------------------------------------------------------------------
-type TaskName = 'assist' | 'summary' | 'transcribe' | 'screen' | 'image' | 'learn'
+type TaskName = 'assist' | 'summary' | 'transcribe' | 'screen' | 'image' | 'study' | 'learn'
 
 interface TaskConfig {
   system: (mode: string, style: string, context: string, today: string) => string
@@ -283,6 +290,7 @@ const TASKS: Record<TaskName, TaskConfig> = {
   summary: { system: (_m, _s, ctx, today) => FULL_MEETING + MISHEARD + today + ctx, fastOnly: false, tokens: 4096, long: true, textChars: 150000 },
   transcribe: { system: (_m, _s, ctx, _t) => TRANSCRIBE + (ctx ? SPELLING_HINT + ctx.slice(0, 1500) : ''), fastOnly: true, tokens: 1200, long: true, textChars: 12000 },
   screen: { system: (_m, _s, _c, today) => SCREEN + today, fastOnly: false, tokens: 1500, long: true, textChars: 12000 },
+  study: { system: () => '', fastOnly: false, tokens: 4096, long: true, json: true, textChars: 60000 },
   image: { system: (_m, style, ctx, today) => CORE + IMAGE_ANSWER + MEMORY_RULE + style + today + ctx, fastOnly: false, tokens: 2048, long: true, textChars: 8000 },
   learn: { system: (_m, _s, ctx, _t) => LEARN + MISHEARD_LEARN + ctx, fastOnly: true, tokens: 500, long: false, json: true, textChars: 12000 }
 }
@@ -347,7 +355,7 @@ export default async function handler(req: any, res: any) {
     : []
   // Live answers see the whole conversation, including NOVA's own earlier replies, so follow-ups work.
   // Summaries and "learn" only read what the user and others said.
-  const withReplies = task === 'assist' || task === 'image'
+  const withReplies = task === 'assist' || task === 'image' || task === 'study'
   const label = (n: { kind: string }) => n.kind === 'ai' ? 'NOVA SAID' : n.kind === 'transcript' ? 'HEARD' : n.kind === 'screen' ? 'ON SCREEN' : 'USER NOTE'
   const text = notes
     .filter(n => withReplies || n.kind !== 'ai')
@@ -356,7 +364,7 @@ export default async function handler(req: any, res: any) {
     .slice(-cfg.textChars)
   const latestMessage = [...notes].reverse().find(n => n.kind !== 'ai')?.content ?? ''
   const hasUserLine = notes.some(n => n.kind !== 'ai')
-  const noInput = task === 'transcribe' ? !audio : task === 'screen' || task === 'image' ? !image : !hasUserLine || !text.trim()
+  const noInput = task === 'transcribe' ? !audio : task === 'screen' || task === 'image' ? !image : task === 'study' ? text.trim().length < 150 : !hasUserLine || !text.trim()
   if (noInput) return res.status(400).json({ error: 'Nothing to analyze yet. Record or add notes first.' })
 
   const context =
@@ -373,7 +381,12 @@ export default async function handler(req: any, res: any) {
     const tz = typeof body?.tz === 'string' && body.tz.length < 60 ? body.tz : 'Africa/Nairobi'
     today = ` Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: tz })}.`
   } catch { /* invalid time zone: leave the date out */ }
-  const system = cfg.system(mode, style, context, today) + langHint
+  // Study material: a quiz or flashcards. The prompt asks for the number of items the app requested.
+  const studyKind = body?.kind === 'cards' ? 'cards' : 'quiz'
+  const studyCount = Math.min(20, Math.max(3, Math.round(Number(body?.count)) || (studyKind === 'cards' ? 12 : 8)))
+  const system = task === 'study'
+    ? (studyKind === 'cards' ? STUDY_CARDS(studyCount) : STUDY_QUIZ(studyCount))
+    : cfg.system(mode, style, context, today) + langHint
 
   const chain: Brain = cfg.fastOnly ? 'fast' : brain
   const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...MODELS[chain]] : MODELS[chain]
