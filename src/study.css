@@ -1,0 +1,39 @@
+/* Study tools: one accent colour (the app's purple) plus greys. */
+.study-overlay { position: fixed; inset: 0; z-index: 60; overflow-y: auto; padding: 16px 16px 40px; box-sizing: border-box; background: #0b0d12; color: #c9cbd6; }
+.study-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.study-head h2 { flex: 1; margin: 0; font-size: 18px; color: #f5f5f7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.study-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.study-tabs button { flex: 1; padding: 10px 6px; background: transparent; border: 1px solid #2a2f3b; border-radius: 10px; color: #a5a9b7; font: inherit; }
+.study-tabs button.on { background: #28223b; border-color: #a58aff; color: #d5c9ff; }
+.study-error { margin-bottom: 12px; padding: 10px 12px; border: 1px solid #2a2f3b; border-left: 3px solid #a58aff; border-radius: 10px; background: #10131a; }
+.study-box { display: grid; gap: 12px; max-width: 640px; margin: 0 auto; }
+.study-box p { margin: 0; line-height: 1.5; }
+.study-count { display: flex; align-items: center; gap: 8px; }
+.study-count span { flex: 1; color: #8e93a4; }
+.study-count button { min-width: 44px; padding: 8px 12px; background: transparent; border: 1px solid #2a2f3b; border-radius: 10px; color: #c9cbd6; font: inherit; }
+.study-count button.on { background: #28223b; border-color: #a58aff; color: #d5c9ff; }
+.study-primary, .study-secondary { padding: 13px 14px; border-radius: 12px; font: inherit; font-size: 16px; cursor: pointer; }
+.study-primary { background: #a991ff; border: 1px solid #a991ff; color: #171321; font-weight: 600; }
+.study-secondary { background: transparent; border: 1px solid #2a2f3b; color: #c9cbd6; }
+.study-primary:disabled, .study-secondary:disabled { opacity: .45; cursor: default; }
+.study-progress { height: 6px; border-radius: 999px; background: #222630; overflow: hidden; }
+.study-progress span { display: block; height: 100%; background: #a991ff; transition: width .25s ease; }
+.study-meta { color: #8e93a4; font-size: 13px; }
+.study-q { font-size: 18px; line-height: 1.5; color: #f5f5f7; }
+.study-options { display: grid; gap: 8px; }
+.study-option { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; background: #10131a; border: 1px solid #2a2f3b; border-radius: 12px; color: #c9cbd6; font: inherit; cursor: pointer; }
+.study-option b { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid #2a2f3b; border-radius: 50%; font-size: 13px; }
+.study-option span { flex: 1; }
+.study-option i { font-style: normal; font-weight: 700; color: #d5c9ff; }
+.study-option.right { background: #28223b; border-color: #a991ff; color: #f5f5f7; }
+.study-option.right b { background: #a991ff; border-color: #a991ff; color: #171321; }
+.study-option.wrong { border-style: dashed; border-color: #8e93a4; color: #a5a9b7; text-decoration: line-through; text-decoration-color: #8e93a4; }
+.study-option.dim { opacity: .5; }
+.study-why { display: grid; gap: 10px; padding: 12px 14px; background: #10131a; border: 1px solid #222630; border-radius: 12px; }
+.study-result { text-align: center; }
+.study-score { font-size: 56px; font-weight: 700; color: #f5f5f7; line-height: 1; }
+.study-score small { font-size: 22px; color: #8e93a4; font-weight: 400; }
+.study-card { display: grid; align-content: center; justify-items: center; gap: 10px; min-height: 220px; padding: 22px; text-align: center; background: #10131a; border: 1px solid #2a2f3b; border-radius: 18px; color: #f5f5f7; font: inherit; font-size: 20px; line-height: 1.45; cursor: pointer; }
+.study-card.flipped { background: #28223b; border-color: #a991ff; }
+.study-card small { color: #8e93a4; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+.study-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

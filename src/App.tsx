@@ -17,6 +17,8 @@ import './extra.css'
 import './composer.css'
 import './nova-extras.css'
 import { extractPdfText } from './lib/pdf'
+import RichText, { preloadRich } from './RichText'
+import Study from './Study'
 import { LANGS, QUICK, QUICK_KEYS, buildContext, cleanPrep, loadLang, loadLastPrep, loadPrep, MAX_PREP, savePrep, saveLang, srLang } from './lib/prep'
 import type { Lang, QuickKey } from './lib/prep'
 
@@ -97,6 +99,7 @@ function App() {
   const [ready, setReady] = useState(false)
   const [view, setViewState] = useState<View>(() => (routed ? viewFromPath(window.location.pathname) : 'dashboard'))
   const [typingId, setTypingId] = useState<string | null>(null)
+  const [studyOpen, setStudyOpen] = useState(false)
   const [mode, setMode] = useState<Mode>('Meeting')
   const [sessions, setSessions] = useState<Row[]>([])
   const [active, setActive] = useState<Row | null>(null)
@@ -392,7 +395,7 @@ function App() {
   useEffect(() => {
     const id = active?.id
     const v = id ? loadPrep(store, id) : ''
-    setPrep(v); prepRef.current = v; setPrepDraft(v); setPrepOpen(false); setMenuOpen(false)
+    setPrep(v); prepRef.current = v; setPrepDraft(v); setPrepOpen(false); setMenuOpen(false); setStudyOpen(false)
   }, [active?.id])
 
   function startListening() {
@@ -722,6 +725,27 @@ function App() {
     }
   }
   // After a session, ask the AI for lasting facts about the user and add them to "Learned about you".
+  // Load the formatted-answer renderer in the background a moment after the app opens.
+  useEffect(() => {
+    const t = setTimeout(preloadRich, 2500)
+    return () => clearTimeout(t)
+  }, [])
+
+  // Quiz or flashcards made from everything in this session.
+  async function generateStudy(kind: 'quiz' | 'cards', count: number): Promise<string> {
+    const a = activeRef.current
+    if (!a) throw new Error('Open a session first.')
+    const { data: s } = await supabase.auth.getSession()
+    const r = await fetch('/api/assist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
+      body: JSON.stringify({ task: 'study', kind, count, mode: a.mode, notes: notesRef.current.map(n => ({ kind: n.kind, content: n.content })) })
+    })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(j.error || 'Could not make study material. Try again.')
+    return String(j.text ?? '')
+  }
+
   async function learnFrom(s: Row, list: Note[], force = false) {
     const cfg = settingsRef.current
     if (!force && (cfg.learn === false || learnedRef.current.has(s.id))) return
@@ -835,9 +859,9 @@ function App() {
 
   // ---- Live session: the chat feed ----
   const emptyHint = active ? (
-    <>Tap <strong>mic</strong> and start talking.<br />NOVA writes down what it hears and offers {active.mode === 'Meeting' ? 'summaries' : 'answer ideas'} as you go.</>
+    <>Tap <strong>Listen</strong> and start talking.<br />NOVA writes down what it hears and offers {active.mode === 'Meeting' ? 'summaries' : 'answer ideas'} as you go.</>
   ) : null
-  const thinkingLabel = active?.mode === 'Meeting' ? 'Just a second' : 'NOVA is thinking'
+  const thinkingLabel = active?.mode === 'Meeting' ? 'NOVA is summarizing' : 'NOVA is thinking'
   const quickRow = (
     <div className="quick-row">
       {QUICK_KEYS.map(k => <button key={k} disabled={aiBusy} onClick={() => void askQuick(k)}>{QUICK[k].label}</button>)}
@@ -848,7 +872,7 @@ function App() {
       {notes.length === 0 && !interim && <div className="empty">{emptyHint}</div>}
       {notes.map(n => n.kind === 'ai' ? (
         <div className="bubble ai" key={n.id}>
-          <div className="meta">✧ NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button></div>{renderAi(n.id === typingId ? fixPartial(typed) : n.content)}
+          <div className="meta">✧ NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button></div>{n.id === typingId ? renderAi(fixPartial(typed)) : <RichText text={n.content} fallback={renderAi(n.content)} />}
           {n.id === latestAi?.id && n.id !== typingId && quickRow}
         </div>
       ) : n.kind === 'screen' ? (
@@ -1045,6 +1069,7 @@ function App() {
                     <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); void copyText(sessionText()) }}>⧉ Copy all</button>
                     <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); exportTxt() }}>⇩ Export</button>
                     <LoadButton className="menu-item" onClick={async () => { await learnFrom(active, notes, true); setMenuOpen(false) }}>✧ Learn</LoadButton>
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setStudyOpen(true) }}>✎ Study: quiz &amp; flashcards</button>
                     <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); openPrep() }}>{prep ? '📎 Prep ✓' : '📎 Prep'}</button>
                     <label className="menu-item menu-row">
                       <span>Language</span>
@@ -1059,7 +1084,7 @@ function App() {
             {prepOpen && (
               <div className="prep-panel">
                 <p>Load a PDF or text file, or paste your CV, the job description or any notes. NOVA uses them to tailor its answers in this session.</p>
-                <textarea value={prepDraft} maxLength={MAX_PREP} onChange={e => setPrepDraft(e.target.value)} placeholder="your description..." />
+                <textarea value={prepDraft} maxLength={MAX_PREP} onChange={e => setPrepDraft(e.target.value)} placeholder="e.g. I am a data analyst with 3 years of experience. The job is…" />
                 <div className="prep-row">
                   <button className="ghost" onClick={() => { commitPrep(prepDraft); setPrepOpen(false) }}>Save</button>
                   <label className="ghost" style={{ cursor: 'pointer' }}>{prepReading ? 'Reading PDF…' : 'Load PDF or .txt'}
@@ -1075,6 +1100,7 @@ function App() {
             <div className="feed">{renderFeed()}</div>
 
             {meter}
+            {studyOpen && <Study sessionId={active.id} title={active.title} generate={generateStudy} onClose={() => setStudyOpen(false)} />}
             <Dock
               mode={active.mode}
               listening={listening} auto={auto} capturing={capturing} sharing={sharing} watching={watching}
