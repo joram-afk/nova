@@ -18,6 +18,8 @@ import './composer.css'
 import './nova-extras.css'
 import { extractPdfText } from './lib/pdf'
 import RichText, { preloadRich } from './RichText'
+import { capText, extractFileText, fileKind, fileNote, MAX_AUDIO_BYTES, MAX_FILE_BYTES, parseFileNote, unsupportedMessage } from './lib/files'
+import './files.css'
 import Study from './Study'
 import { LANGS, QUICK, QUICK_KEYS, buildContext, cleanPrep, loadLang, loadLastPrep, loadPrep, MAX_PREP, savePrep, saveLang, srLang } from './lib/prep'
 import type { Lang, QuickKey } from './lib/prep'
@@ -76,6 +78,18 @@ function useTypewriter(full: string, on: boolean, onDone: () => void): string {
     return () => clearInterval(id)
   }, [full, on])
   return on ? full.slice(0, n) : full
+}
+
+// A shared file in the feed: its name and size, with a short preview that opens on tap. The full text stays in the session.
+function FileCard({ content }: { content: string }) {
+  const f = parseFileNote(content)
+  if (!f) return null
+  return (
+    <details className="file-card">
+      <summary><span>▤ {f.name}</span><small>{f.meta}</small></summary>
+      <pre>{f.body.slice(0, 1500)}{f.body.length > 1500 ? '\n…' : ''}</pre>
+    </details>
+  )
 }
 
 function renderAi(text: string): ReactNode {
@@ -585,13 +599,67 @@ function App() {
     }
     await readImage(toJpeg(v, v.videoWidth, v.videoHeight), !onlyIfChanged)
   }
+  // Any file from the + menu: images are read by the AI, audio is transcribed, and documents are opened here
+  // (PDF, Word, Excel, PowerPoint, text, code, web pages), saved in the session, and answered.
   async function readFile(f: File) {
-    const url = URL.createObjectURL(f)
+    const kind = fileKind(f.name, f.type)
+    if (kind === 'image') {
+      const url = URL.createObjectURL(f)
+      try {
+        const img = new Image(); img.src = url; await img.decode()
+        await readImage(toJpeg(img, img.naturalWidth, img.naturalHeight), true)
+      } catch { setError('Could not open that image.') }
+      URL.revokeObjectURL(url)
+      return
+    }
+    if (kind === 'audio') {
+      if (f.size > MAX_AUDIO_BYTES) { setError('That audio file is too long. NOVA can transcribe clips up to about 3 MB, roughly 3 minutes.'); return }
+      await transcribeChunk(f)
+      return
+    }
+    const refusal = unsupportedMessage(kind, f.name)
+    if (refusal) { setError(refusal); return }
+    await readDocument(f)
+  }
+
+  // Reads a document, saves its text in the session (so later questions can use it), then answers it directly.
+  async function readDocument(f: File) {
+    const a = activeRef.current
+    if (!a || readBusyRef.current) return
+    if (f.size > MAX_FILE_BYTES) { setError('That file is too large. The limit is 25 MB.'); return }
+    readBusyRef.current = true; setReadBusy(true)
     try {
-      const img = new Image(); img.src = url; await img.decode()
-      await readImage(toJpeg(img, img.naturalWidth, img.naturalHeight), true)
-    } catch { setError('Could not open that image.') }
-    URL.revokeObjectURL(url)
+      const raw = await extractFileText(f, extractPdfText)
+      if (!raw.trim()) throw new Error(fileKind(f.name, f.type) === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as a photo or screenshot instead.' : 'NOVA found no readable text in that file.')
+      const { text, cut, total } = capText(raw)
+      // the conversation so far, taken before the file is added so the file is not sent twice
+      const context = notesRef.current.slice(-12).map(n => ({ kind: n.kind, content: n.content }))
+      const saved = await supabase.from('notes').insert({ session_id: a.id, content: fileNote(f.name, text, total, cut), kind: 'screen' })
+      if (saved.error) { if (sessionGone(saved.error)) return; throw new Error(saved.error.message) }
+      if (activeRef.current?.id === a.id) await loadNotes(a.id)
+
+      const { data: s } = await supabase.auth.getSession()
+      const r = await fetch('/api/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
+        body: JSON.stringify({
+          task: 'file', mode: a.mode, name: f.name, fileText: text, style: settingsRef.current.style,
+          notes: [...context, ...buildContext({ prep: prepRef.current, lang: langRef.current, quick: null })]
+        })
+      })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(j.error || 'NOVA loaded the file but could not answer yet. You can still ask about it.')
+      const answer = String(j.text ?? '').trim()
+      if (!answer) throw new Error('NOVA loaded the file but returned no answer. You can still ask about it.')
+      const ai = await supabase.from('notes').insert({ session_id: a.id, content: answer, kind: 'ai' }).select('id').single()
+      if (ai.error) { if (!sessionGone(ai.error)) throw new Error(ai.error.message) }
+      else { if (ai.data?.id) setTypingId(ai.data.id as string); if (activeRef.current?.id === a.id) await loadNotes(a.id) }
+    } catch (e) {
+      const m = e instanceof Error ? e.message : 'Could not read that file.'
+      if (/quota|limit/i.test(m)) pauseRef.current = Date.now() + 10 * 60 * 1000
+      setError(m)
+    }
+    readBusyRef.current = false; setReadBusy(false)
   }
   // answer = true: the user shared this image on purpose, so NOVA answers it directly (like a typed message).
   // answer = false: automatic screen watching, which only notes what is on screen as background.
@@ -877,7 +945,7 @@ function App() {
         </div>
       ) : n.kind === 'screen' ? (
         <div className="bubble screen" key={n.id}>
-          <div className="meta">◫ On screen</div>{renderAi(n.content)}
+          {parseFileNote(n.content) ? <FileCard content={n.content} /> : <><div className="meta">◫ On screen</div>{renderAi(n.content)}</>}
         </div>
       ) : (
         <div className={`bubble ${n.kind}`} key={n.id}>

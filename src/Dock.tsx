@@ -99,8 +99,12 @@ export default function Dock(p: Props) {
                 <div className="menu-backdrop" onClick={() => setPlusOpen(false)} />
                 <div className="plus-menu" role="menu">
                   <label className="plus-item" role="menuitem">
-                    <span className="ico">▣</span>Screenshot
+                    <span className="ico">▣</span>Photo or screenshot
                     <input type="file" hidden accept="image/*" onChange={e => { const f = e.target.files?.[0]; setPlusOpen(false); if (f) p.onFile(f); e.target.value = '' }} />
+                  </label>
+                  <label className="plus-item" role="menuitem">
+                    <span className="ico">▤</span>Document or file
+                    <input type="file" hidden onChange={e => { const f = e.target.files?.[0]; setPlusOpen(false); if (f) p.onFile(f); e.target.value = '' }} />
                   </label>
                   {p.canShare && (
                     <button className="plus-item" role="menuitem" onClick={() => { setPlusOpen(false); void p.onToggleShare() }}>

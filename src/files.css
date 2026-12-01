@@ -1,0 +1,7 @@
+/* A shared file in the feed: one accent colour (the app's purple) plus greys. */
+.file-card summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; cursor: pointer; list-style: none; color: #f5f5f7; }
+.file-card summary::-webkit-details-marker { display: none; }
+.file-card summary span { font-weight: 600; overflow-wrap: anywhere; }
+.file-card summary small { color: #8e93a4; font-size: 12px; }
+.file-card[open] summary span { color: #d5c9ff; }
+.file-card pre { margin: 8px 0 0; padding: 10px; max-height: 240px; overflow: auto; background: #0b0d12; border: 1px solid #222630; border-radius: 10px; color: #c9cbd6; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
