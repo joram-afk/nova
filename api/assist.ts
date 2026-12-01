@@ -34,6 +34,10 @@ const TRANSCRIBE =
 const SCREEN =
   `You are NOVA. You read a screenshot for the user during a live conversation. Reply in Markdown: one line saying what is on screen, then the important readable text (questions, headings, numbers, names) as short bullets. If it shows a question or problem, add a line starting with "Suggested answer:" and a short outline, and flag anything you are unsure of. Never guess at text you cannot read.`
 
+// A document the user shared on purpose (PDF, Word, Excel, slides, notes, code...). Its text is already extracted.
+const FILE_ANSWER =
+  ` The user shared a file. Its text is given to you. Work out what they need and reply directly, like a smart friend. Start with one short bold line saying what the file is (for example **Assignment sheet: Statistics 101** or **Python script for a login page**), so it can be referred to later. Then: if the file contains questions, exercises, tasks, an assignment, an exam paper or a message that asks for something, answer or complete them directly and correctly, in order, with steps for problems. For notes, slides, articles or reports, give the 3 to 6 most important points in short bullets, then invite the user to ask about any part. For a spreadsheet or data file, say what the columns and rows hold and point out anything notable (totals, extremes, gaps). For code, say what it does and name any bug or risk you can see. If the conversation so far says what the user wants done with the file, do that instead. The text may be cut short: if so, say that you only saw the first part. Never just repeat the file back.`
+
 // Quiz and flashcards made from a session. The answer must be only a JSON array, which the app reads and checks.
 const STUDY_QUIZ = (n: number) =>
   `You write a multiple-choice quiz from study material: a lecture, class or meeting transcript with notes. Lines starting with NOVA SAID are explanations given earlier and may be used too. Write exactly ${n} questions that test the key ideas and facts in the material, not trivia. Each question has exactly 4 options: one correct and three believable wrong ones. Vary which option is correct. Use LaTeX with $...$ for any formula. Output ONLY a JSON array of objects with these keys: "q" (the question), "options" (array of 4 strings), "answer" (index 0 to 3 of the correct option), "why" (one or two sentences explaining the answer). Use only what the material says plus standard knowledge needed to understand it. Write in the same language as the material.`
@@ -274,7 +278,7 @@ async function tryBackups(job: BackupJob): Promise<{ text: string; via: string }
 // ---------------------------------------------------------------------------------------------
 // Tasks. To add a new kind of AI job, add one entry here and send its name as `task` from the app.
 // ---------------------------------------------------------------------------------------------
-type TaskName = 'assist' | 'summary' | 'transcribe' | 'screen' | 'image' | 'study' | 'learn'
+type TaskName = 'assist' | 'summary' | 'transcribe' | 'screen' | 'image' | 'file' | 'study' | 'learn'
 
 interface TaskConfig {
   system: (mode: string, style: string, context: string, today: string) => string
@@ -286,11 +290,12 @@ interface TaskConfig {
 }
 
 const TASKS: Record<TaskName, TaskConfig> = {
-  assist: { system: (mode, style, ctx, today) => (PROMPTS[mode] || PROMPTS.Meeting) + MEMORY_RULE + MISHEARD + style + today + ctx, fastOnly: false, tokens: 2048, long: false, textChars: 40000 },
+  assist: { system: (mode, style, ctx, today) => (PROMPTS[mode] || PROMPTS.Meeting) + MEMORY_RULE + MISHEARD + style + today + ctx, fastOnly: false, tokens: 2048, long: false, textChars: 90000 },
   summary: { system: (_m, _s, ctx, today) => FULL_MEETING + MISHEARD + today + ctx, fastOnly: false, tokens: 4096, long: true, textChars: 150000 },
   transcribe: { system: (_m, _s, ctx, _t) => TRANSCRIBE + (ctx ? SPELLING_HINT + ctx.slice(0, 1500) : ''), fastOnly: true, tokens: 1200, long: true, textChars: 12000 },
   screen: { system: (_m, _s, _c, today) => SCREEN + today, fastOnly: false, tokens: 1500, long: true, textChars: 12000 },
   study: { system: () => '', fastOnly: false, tokens: 4096, long: true, json: true, textChars: 60000 },
+  file: { system: (_m, style, ctx, today) => CORE + FILE_ANSWER + MEMORY_RULE + style + today + ctx, fastOnly: false, tokens: 2048, long: true, textChars: 8000 },
   image: { system: (_m, style, ctx, today) => CORE + IMAGE_ANSWER + MEMORY_RULE + style + today + ctx, fastOnly: false, tokens: 2048, long: true, textChars: 8000 },
   learn: { system: (_m, _s, ctx, _t) => LEARN + MISHEARD_LEARN + ctx, fastOnly: true, tokens: 500, long: false, json: true, textChars: 12000 }
 }
@@ -339,6 +344,8 @@ export default async function handler(req: any, res: any) {
   const audio = typeof body?.audio === 'string' && body.audio.length < 4200000 ? body.audio : ''
   const audioMime = typeof body?.mime === 'string' && body.mime.startsWith('audio/') ? body.mime.split(';')[0] : 'audio/webm'
   const image = typeof body?.image === 'string' && body.image.length < 4000000 ? body.image : ''
+  const fileText = typeof body?.fileText === 'string' ? body.fileText.slice(0, 60000) : ''
+  const fileName = typeof body?.name === 'string' ? body.name.replace(/[\r\n]+/g, ' ').slice(0, 120) : 'file'
   const lang = body?.lang === 'sw' || body?.lang === 'mixed' || body?.lang === 'en' ? body.lang : ''
 
   // The app sends `task`. Older app versions sent flags (learn / audio / image / full), so still understand those.
@@ -355,7 +362,7 @@ export default async function handler(req: any, res: any) {
     : []
   // Live answers see the whole conversation, including NOVA's own earlier replies, so follow-ups work.
   // Summaries and "learn" only read what the user and others said.
-  const withReplies = task === 'assist' || task === 'image' || task === 'study'
+  const withReplies = task === 'assist' || task === 'image' || task === 'study' || task === 'file'
   const label = (n: { kind: string }) => n.kind === 'ai' ? 'NOVA SAID' : n.kind === 'transcript' ? 'HEARD' : n.kind === 'screen' ? 'ON SCREEN' : 'USER NOTE'
   const text = notes
     .filter(n => withReplies || n.kind !== 'ai')
@@ -364,7 +371,7 @@ export default async function handler(req: any, res: any) {
     .slice(-cfg.textChars)
   const latestMessage = [...notes].reverse().find(n => n.kind !== 'ai')?.content ?? ''
   const hasUserLine = notes.some(n => n.kind !== 'ai')
-  const noInput = task === 'transcribe' ? !audio : task === 'screen' || task === 'image' ? !image : task === 'study' ? text.trim().length < 150 : !hasUserLine || !text.trim()
+  const noInput = task === 'transcribe' ? !audio : task === 'screen' || task === 'image' ? !image : task === 'study' ? text.trim().length < 150 : task === 'file' ? !fileText.trim() : !hasUserLine || !text.trim()
   if (noInput) return res.status(400).json({ error: 'Nothing to analyze yet. Record or add notes first.' })
 
   const context =
@@ -392,7 +399,11 @@ export default async function handler(req: any, res: any) {
   const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...MODELS[chain]] : MODELS[chain]
   const level = chain === 'smart' ? 'medium' : 'low'
   const limit = cfg.long ? 35000 : brain === 'smart' ? 25000 : 18000
+  const fileFor = (limit: number, contextChars: number) =>
+    `FILE: ${fileName}\n----- start of file -----\n${fileText.slice(0, limit)}${fileText.length > limit ? '\n[... the rest of the file was cut ...]' : ''}\n----- end of file -----\n\n` +
+    (text.trim() ? `Conversation so far (context only):\n${text.slice(-contextChars)}\n\n` : '') + 'Now respond to the file.'
   const parts =
+    task === 'file' ? [{ text: fileFor(60000, 8000) }] :
     task === 'transcribe' ? [{ inlineData: { mimeType: audioMime, data: audio } }, { text: 'Transcribe this audio.' }]
     : task === 'screen' ? [{ inlineData: { mimeType: 'image/jpeg', data: image } }, { text: 'Read this screen.' }]
     : task === 'image' ? [{ inlineData: { mimeType: 'image/jpeg', data: image } }, { text: text.trim() ? `Conversation so far (context only):\n${text}\n\nNow answer the image.` : 'Answer this image.' }]
@@ -452,7 +463,7 @@ export default async function handler(req: any, res: any) {
   }
 
   const runBackups = () => tryBackups({
-    task, system, text, image, audio, audioMime, lang,
+    task, system, text: task === 'file' ? fileFor(14000, 3000) : text, image, audio, audioMime, lang,
     tokens: cfg.tokens, wantsJson: Boolean(cfg.json),
     deadline: began + 52000 // the function may run for 60 seconds
   })
