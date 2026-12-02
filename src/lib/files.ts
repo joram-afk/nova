@@ -4,7 +4,12 @@
 
 export type FileKind = 'image' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'odf' | 'html' | 'text' | 'audio' | 'video' | 'old-office' | 'unknown'
 
-export const MAX_FILE_CHARS = 40000
+// A file up to this size is kept whole inside the session. A longer file keeps a preview there, and its full text on this device.
+export const DB_NOTE_CHARS = 40000
+export const PREVIEW_CHARS = 3000
+// A file up to this size is read by the AI in one go. A longer one is read in parts.
+export const FULL_PASS_CHARS = 300000
+export const SECTION_CHARS = 250000
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export const MAX_AUDIO_BYTES = 3 * 1000 * 1000 // the server accepts about 3 MB of audio
 
@@ -43,7 +48,7 @@ export function unsupportedMessage(kind: FileKind, name: string): string {
   return ''
 }
 
-export function capText(text: string, max = MAX_FILE_CHARS): { text: string; cut: boolean; total: number } {
+export function capText(text: string, max = DB_NOTE_CHARS): { text: string; cut: boolean; total: number } {
   const t = String(text || '').trim()
   return t.length > max ? { text: t.slice(0, max), cut: true, total: t.length } : { text: t, cut: false, total: t.length }
 }
@@ -200,13 +205,15 @@ export async function extractFileText(file: File, pdf: (f: File) => Promise<stri
 
 // ---------- how a file is stored in a session ----------
 // The text is saved as a session note that starts with a header line, so later questions can use it.
-export function fileNote(name: string, text: string, total: number, cut: boolean): string {
+// preview = true: only the beginning is in the note; the whole text is kept on the device that added the file.
+export function fileNote(name: string, text: string, total: number, preview: boolean): string {
   const cleanName = name.replace(/[\]\n\r]/g, ' ').slice(0, 120)
-  return `[File: ${cleanName} · ${total.toLocaleString('en-US')} characters${cut ? ` · first ${MAX_FILE_CHARS.toLocaleString('en-US')} read` : ''}]\n${text}`
+  return `[File: ${cleanName} · ${total.toLocaleString('en-US')} characters${preview ? ' · preview only, full text on this device' : ''}]\n${text}`
 }
 
-export function parseFileNote(content: string): { name: string; meta: string; body: string } | null {
+export function parseFileNote(content: string): { name: string; meta: string; body: string; preview: boolean } | null {
   const m = /^\[File: ([^\n]*?)(?: · ([^\]\n]*))?\]\n/.exec(content)
   if (!m) return null
-  return { name: m[1], meta: m[2] ?? '', body: content.slice(m[0].length) }
+  const meta = m[2] ?? ''
+  return { name: m[1], meta, body: content.slice(m[0].length), preview: meta.includes('preview only') }
 }

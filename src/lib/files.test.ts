@@ -113,8 +113,12 @@ describe('readZip', () => {
 describe('file notes', () => {
   it('saves a header and reads it back', () => {
     const note = fileNote('Week 3 notes.pdf', 'Body text', 52000, true)
-    expect(note.startsWith('[File: Week 3 notes.pdf · 52,000 characters · first 40,000 read]\n')).toBe(true)
-    expect(parseFileNote(note)).toEqual({ name: 'Week 3 notes.pdf', meta: '52,000 characters · first 40,000 read', body: 'Body text' })
+    expect(note.startsWith('[File: Week 3 notes.pdf · 52,000 characters · preview only, full text on this device]\n')).toBe(true)
+    expect(parseFileNote(note)).toEqual({ name: 'Week 3 notes.pdf', meta: '52,000 characters · preview only, full text on this device', body: 'Body text', preview: true })
+  })
+  it('a small file is stored whole', () => {
+    const p = parseFileNote(fileNote('a.txt', 'All of it', 9, false))
+    expect(p).toEqual({ name: 'a.txt', meta: '9 characters', body: 'All of it', preview: false })
   })
   it('ignores ordinary notes', () => {
     expect(parseFileNote('just a note')).toBeNull()
