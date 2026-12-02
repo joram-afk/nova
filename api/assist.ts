@@ -38,6 +38,12 @@ const SCREEN =
 const FILE_ANSWER =
   ` The user shared a file. Its text is given to you. Work out what they need and reply directly, like a smart friend. Start with one short bold line saying what the file is (for example **Assignment sheet: Statistics 101** or **Python script for a login page**), so it can be referred to later. Then: if the file contains questions, exercises, tasks, an assignment, an exam paper or a message that asks for something, answer or complete them directly and correctly, in order, with steps for problems. For notes, slides, articles or reports, give the 3 to 6 most important points in short bullets, then invite the user to ask about any part. For a spreadsheet or data file, say what the columns and rows hold and point out anything notable (totals, extremes, gaps). For code, say what it does and name any bug or risk you can see. If the conversation so far says what the user wants done with the file, do that instead. The text may be cut short: if so, say that you only saw the first part. Never just repeat the file back.`
 
+// Very long files are read in parts. Each part gets a digest, then the answer is written from all the digests.
+const SECTION_RULE = (i: number, n: number) =>
+  ` IMPORTANT: this is part ${i} of ${n} of a long file, so do not reply to the user. Instead write a faithful digest of this part only, in up to 500 words: its main topics, key facts, figures and definitions, and every question or exercise it contains, quoted in full. No introduction.`
+const DIGEST_RULE =
+  ' The text you were given is not the file itself. It is a set of digests, one for each part of a long file that was read in parts. Answer from them as if you had read the whole file, and mention that you read it in parts.'
+
 // Quiz and flashcards made from a session. The answer must be only a JSON array, which the app reads and checks.
 const STUDY_QUIZ = (n: number) =>
   `You write a multiple-choice quiz from study material: a lecture, class or meeting transcript with notes. Lines starting with NOVA SAID are explanations given earlier and may be used too. Write exactly ${n} questions that test the key ideas and facts in the material, not trivia. Each question has exactly 4 options: one correct and three believable wrong ones. Vary which option is correct. Use LaTeX with $...$ for any formula. Output ONLY a JSON array of objects with these keys: "q" (the question), "options" (array of 4 strings), "answer" (index 0 to 3 of the correct option), "why" (one or two sentences explaining the answer). Use only what the material says plus standard knowledge needed to understand it. Write in the same language as the material.`
@@ -67,7 +73,7 @@ const WIDE =
 
 // NOVA's own earlier replies are sent as "NOVA SAID" lines so follow-ups work ("explain that simply", "what did you mean").
 const MEMORY_RULE =
-  ' Lines starting with NOVA SAID are your own earlier replies in this conversation. They are memory only. Use them when the user asks about them or follows up on them (for example "explain that", "shorter", "what did you mean", "give an example"). Otherwise ignore them. Never repeat, recap or summarize them unless the user asks. Always answer the latest HEARD, USER NOTE or ON SCREEN line. If the very last line is one of your own replies, the user asked again: answer the most recent HEARD or USER NOTE line afresh, with something new or clearer, not the same wording.'
+  ' Lines starting with NOVA SAID are your own earlier replies in this conversation. They are memory only. Use them when the user asks about them or follows up on them (for example "explain that", "shorter", "what did you mean", "give an example"). Otherwise ignore them. Never repeat, recap or summarize them unless the user asks. Lines starting with FILE EXCERPT are passages from long files the user shared, picked for the latest question: use them to answer, quote them when useful, and say so if they do not contain the answer. Always answer the latest HEARD, USER NOTE or ON SCREEN line. If the very last line is one of your own replies, the user asked again: answer the most recent HEARD or USER NOTE line afresh, with something new or clearer, not the same wording.'
 
 // Live facts (news, prices, scores, current office holders) need a search. Only questions that look like that use it.
 const SEARCH_HINT = /\b(today|tonight|yesterday|tomorrow|right now|currently|latest|recent(ly)?|news|headlines?|breaking|this (week|month|year|weekend)|last (week|month|night)|20(2[4-9]|3\d)|price of|prices|exchange rate|stock|share price|score|fixtures?|standings|weather|forecast|who is the (current |new )?(president|prime minister|ceo|governor|mayor|minister|king|queen|champion|coach)|who won|just (released|launched|announced)|trending|election results?|inflation rate|interest rate|bitcoin|nse|kes)\b/i
@@ -344,7 +350,9 @@ export default async function handler(req: any, res: any) {
   const audio = typeof body?.audio === 'string' && body.audio.length < 4200000 ? body.audio : ''
   const audioMime = typeof body?.mime === 'string' && body.mime.startsWith('audio/') ? body.mime.split(';')[0] : 'audio/webm'
   const image = typeof body?.image === 'string' && body.image.length < 4000000 ? body.image : ''
-  const fileText = typeof body?.fileText === 'string' ? body.fileText.slice(0, 60000) : ''
+  const fileText = typeof body?.fileText === 'string' ? body.fileText.slice(0, 320000) : ''
+  const section = body?.section && Number.isInteger(body.section.i) && Number.isInteger(body.section.n) ? { i: Number(body.section.i), n: Number(body.section.n) } : null
+  const isDigest = body?.digest === true
   const fileName = typeof body?.name === 'string' ? body.name.replace(/[\r\n]+/g, ' ').slice(0, 120) : 'file'
   const lang = body?.lang === 'sw' || body?.lang === 'mixed' || body?.lang === 'en' ? body.lang : ''
 
@@ -363,13 +371,14 @@ export default async function handler(req: any, res: any) {
   // Live answers see the whole conversation, including NOVA's own earlier replies, so follow-ups work.
   // Summaries and "learn" only read what the user and others said.
   const withReplies = task === 'assist' || task === 'image' || task === 'study' || task === 'file'
-  const label = (n: { kind: string }) => n.kind === 'ai' ? 'NOVA SAID' : n.kind === 'transcript' ? 'HEARD' : n.kind === 'screen' ? 'ON SCREEN' : 'USER NOTE'
+  const label = (n: { kind: string }) => n.kind === 'ai' ? 'NOVA SAID' : n.kind === 'file' ? 'FILE EXCERPT' : n.kind === 'transcript' ? 'HEARD' : n.kind === 'screen' ? 'ON SCREEN' : 'USER NOTE'
   const text = notes
     .filter(n => withReplies || n.kind !== 'ai')
     .map(n => `${label(n)}: ${n.content}`)
     .join('\n')
     .slice(-cfg.textChars)
-  const latestMessage = [...notes].reverse().find(n => n.kind !== 'ai')?.content ?? ''
+  const isContext = (n: { kind: string; content: string }) => n.kind === 'file' || /^(BACKGROUND FROM THE USER|INSTRUCTION:)/.test(String(n.content))
+  const latestMessage = [...notes].reverse().find(n => n.kind !== 'ai' && !isContext(n))?.content ?? ''
   const hasUserLine = notes.some(n => n.kind !== 'ai')
   const noInput = task === 'transcribe' ? !audio : task === 'screen' || task === 'image' ? !image : task === 'study' ? text.trim().length < 150 : task === 'file' ? !fileText.trim() : !hasUserLine || !text.trim()
   if (noInput) return res.status(400).json({ error: 'Nothing to analyze yet. Record or add notes first.' })
@@ -393,17 +402,17 @@ export default async function handler(req: any, res: any) {
   const studyCount = Math.min(20, Math.max(3, Math.round(Number(body?.count)) || (studyKind === 'cards' ? 12 : 8)))
   const system = task === 'study'
     ? (studyKind === 'cards' ? STUDY_CARDS(studyCount) : STUDY_QUIZ(studyCount))
-    : cfg.system(mode, style, context, today) + langHint
+    : cfg.system(mode, style, context, today) + langHint + (task === 'file' && section ? SECTION_RULE(section.i, section.n) : '') + (task === 'file' && isDigest ? DIGEST_RULE : '')
 
   const chain: Brain = cfg.fastOnly ? 'fast' : brain
   const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...MODELS[chain]] : MODELS[chain]
   const level = chain === 'smart' ? 'medium' : 'low'
-  const limit = cfg.long ? 35000 : brain === 'smart' ? 25000 : 18000
+  const limit = task === 'file' ? 52000 : cfg.long ? 35000 : brain === 'smart' ? 25000 : 18000
   const fileFor = (limit: number, contextChars: number) =>
     `FILE: ${fileName}\n----- start of file -----\n${fileText.slice(0, limit)}${fileText.length > limit ? '\n[... the rest of the file was cut ...]' : ''}\n----- end of file -----\n\n` +
     (text.trim() ? `Conversation so far (context only):\n${text.slice(-contextChars)}\n\n` : '') + 'Now respond to the file.'
   const parts =
-    task === 'file' ? [{ text: fileFor(60000, 8000) }] :
+    task === 'file' ? [{ text: fileFor(320000, 8000) }] :
     task === 'transcribe' ? [{ inlineData: { mimeType: audioMime, data: audio } }, { text: 'Transcribe this audio.' }]
     : task === 'screen' ? [{ inlineData: { mimeType: 'image/jpeg', data: image } }, { text: 'Read this screen.' }]
     : task === 'image' ? [{ inlineData: { mimeType: 'image/jpeg', data: image } }, { text: text.trim() ? `Conversation so far (context only):\n${text}\n\nNow answer the image.` : 'Answer this image.' }]
@@ -468,7 +477,7 @@ export default async function handler(req: any, res: any) {
     deadline: began + 52000 // the function may run for 60 seconds
   })
 
-  const canBackup = hasBackup(task)
+  const canBackup = hasBackup(task) && !(task === 'file' && section)
   const geminiCooling = canBackup && isCooling('gemini')
 
   // If Gemini hit its limit a moment ago, go straight to the backups and keep Gemini as the last resort.
