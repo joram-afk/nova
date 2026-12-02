@@ -3,8 +3,12 @@ import type { ReactNode } from 'react'
 import { LoadButton } from './Spinner'
 import './dock.css'
 
+interface Attachment { id: string; name: string; size: number; image: boolean; preview?: string }
+
 interface Props {
   mode: 'Meeting' | 'Interview'
+  attachments: Attachment[]
+  onRemoveAttachment: (id: string) => void
   listening: boolean
   auto: boolean
   capturing: boolean
@@ -28,6 +32,8 @@ interface Props {
   onFile: (f: File) => void
   onSend: () => unknown
 }
+
+const formatSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
 // Plain one-colour icons (they take the text colour of the button they sit in).
 const svgProps = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
@@ -81,12 +87,23 @@ export default function Dock(p: Props) {
       )}
 
       <div className="chatbox">
+        {p.attachments.length > 0 && (
+          <div className="attach-row">
+            {p.attachments.map(a => (
+              <div className={`attach-chip ${a.image && a.preview ? 'img' : ''}`} key={a.id}>
+                {a.image && a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attach-ico">▤</span>}
+                {!(a.image && a.preview) && <span className="attach-name"><span>{a.name}</span><small>{formatSize(a.size)}</small></span>}
+                <button aria-label={`Remove ${a.name}`} onClick={() => p.onRemoveAttachment(a.id)}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
         <textarea
           ref={inputRef}
           className="chatbox-input"
           rows={1}
           enterKeyHint="send"
-          placeholder={p.mode === 'Meeting' ? 'Add a note, or send to summarize…' : 'Type a question or note…'}
+          placeholder={p.attachments.length > 0 ? 'Add a message, or just press send…' : p.mode === 'Meeting' ? 'Add a note, or send to summarize…' : 'Type a question or note…'}
           value={p.noteText}
           onChange={e => p.onNoteChange(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void p.onSend() } }}
@@ -134,7 +151,7 @@ export default function Dock(p: Props) {
               {p.listening ? <StopIcon /> : <MicIcon />}
             </button>
           ) : <small className="muted">Voice needs Chrome or Edge</small>}
-          <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={!p.noteText.trim() && !p.hasNotes} onClick={p.onSend}>
+          <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={!p.noteText.trim() && !p.hasNotes && p.attachments.length === 0} onClick={p.onSend}>
             {p.aiBusy ? null : <ArrowUpIcon />}
           </LoadButton>
         </div>

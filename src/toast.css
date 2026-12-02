@@ -1,0 +1,19 @@
+/* Notifications: green for good news, red for problems, purple for information. */
+.nova-toasts { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 0; right: 0; z-index: 90; display: grid; justify-items: center; gap: 8px; padding: 0 12px; pointer-events: none; }
+.nova-toast { position: relative; pointer-events: auto; display: flex; align-items: flex-start; gap: 12px; width: min(100%, 440px); box-sizing: border-box; padding: 12px 10px 15px 12px; border: 1px solid; border-radius: 16px; overflow: hidden; cursor: pointer; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); animation: nova-toast-in .3s cubic-bezier(.2, .9, .3, 1.2) both; }
+.nova-toast.good { background: #0f2a1f; border-color: #2f8f5b; color: #d9f7e6; }
+.nova-toast.bad { background: #2a1215; border-color: #b4474f; color: #ffe0e2; }
+.nova-toast.info { background: #1a1730; border-color: #a58aff; color: #e6defc; }
+.nova-toast-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 15px; font-weight: 700; line-height: 1; }
+.nova-toast.good .nova-toast-icon { background: #3ddc84; color: #062b17; }
+.nova-toast.bad .nova-toast-icon { background: #ff6b6b; color: #2a0709; }
+.nova-toast.info .nova-toast-icon { background: #a991ff; color: #171321; }
+.nova-toast-text { flex: 1; padding-top: 2px; font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.nova-toast-x { flex: none; padding: 2px 6px; background: transparent; border: 0; color: inherit; opacity: .6; font-size: 16px; cursor: pointer; }
+.nova-toast-bar { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; transform-origin: left; animation: nova-toast-bar var(--ms, 5000ms) linear forwards; }
+.nova-toast.good .nova-toast-bar { background: #3ddc84; }
+.nova-toast.bad .nova-toast-bar { background: #ff6b6b; }
+.nova-toast.info .nova-toast-bar { background: #a991ff; }
+@keyframes nova-toast-in { from { opacity: 0; transform: translateY(-18px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes nova-toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .nova-toast { animation: none; } .nova-toast-bar { animation: none; transform: scaleX(0); } }

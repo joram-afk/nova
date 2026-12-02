@@ -18,8 +18,13 @@ import './composer.css'
 import './nova-extras.css'
 import { extractPdfText } from './lib/pdf'
 import RichText, { preloadRich } from './RichText'
-import { capText, extractFileText, fileKind, fileNote, MAX_AUDIO_BYTES, MAX_FILE_BYTES, parseFileNote, unsupportedMessage } from './lib/files'
+import { DB_NOTE_CHARS, extractFileText, FULL_PASS_CHARS, fileKind, fileNote, MAX_AUDIO_BYTES, MAX_FILE_BYTES, parseFileNote, PREVIEW_CHARS, SECTION_CHARS, unsupportedMessage } from './lib/files'
+import { pickExcerpts, sampleEvenly, splitForSections } from './lib/docsearch'
+import { createDocStore } from './lib/docstore'
+import { nextToasts, toastMs } from './lib/toast'
+import type { ToastKind } from './lib/toast'
 import './files.css'
+import './toast.css'
 import Study from './Study'
 import { LANGS, QUICK, QUICK_KEYS, buildContext, cleanPrep, loadLang, loadLastPrep, loadPrep, MAX_PREP, savePrep, saveLang, srLang } from './lib/prep'
 import type { Lang, QuickKey } from './lib/prep'
@@ -80,6 +85,9 @@ function useTypewriter(full: string, on: boolean, onDone: () => void): string {
   return on ? full.slice(0, n) : full
 }
 
+// Where the full text of long files is kept on this device.
+const docStore = createDocStore()
+
 // A shared file in the feed: its name and size, with a short preview that opens on tap. The full text stays in the session.
 function FileCard({ content }: { content: string }) {
   const f = parseFileNote(content)
@@ -120,7 +128,9 @@ function App() {
   const [notes, setNotes] = useState<Note[]>([])
   const [title, setTitle] = useState('')
   const [noteText, setNoteText] = useState('')
-  const [error, setError] = useState('')
+  const [toasts, setToasts] = useState<{ id: number; kind: ToastKind; text: string }[]>([])
+  const toastIdRef = useRef(0)
+  const [attachments, setAttachments] = useState<{ id: string; file: File; preview?: string }[]>([])
   const [listening, setListening] = useState(false)
   const [interim, setInterim] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
@@ -132,7 +142,7 @@ function App() {
   const [sharing, setSharing] = useState(false)
   const [watching, setWatching] = useState(false)
   const [readBusy, setReadBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [readLabel, setReadLabel] = useState('NOVA is reading the image')
   const [recovery, setRecovery] = useState(false)
   const [capturing, setCapturing] = useState(false)
   const [stats, setStats] = useState({ notes: 0, ai: 0 })
@@ -259,7 +269,16 @@ function App() {
     if (error) { setError(error.message); return }
     setSessions(list => list.map(x => x.id === id ? { ...x, title: name } : x))
   }
-  function flash(m: string) { setNotice(m); setTimeout(() => setNotice(''), 2200) }
+  // Notifications: green for good news, red for problems, purple for information. Tap one to dismiss it.
+  function toast(kind: ToastKind, text: string) {
+    if (!text) return
+    const id = ++toastIdRef.current
+    setToasts(list => nextToasts(list, { id, kind, text }))
+    setTimeout(() => setToasts(list => list.filter(t => t.id !== id)), toastMs(kind, text))
+  }
+  function setError(m: string) { if (m) toast('bad', m) }
+  function setNotice(m: string) { if (m) toast('info', m) }
+  function flash(m: string, kind: ToastKind = 'good') { toast(kind, m) }
   function sessionText(): string {
     if (!active) return ''
     const tag = (k: Note['kind']) => k === 'ai' ? 'NOVA' : k === 'screen' ? 'ON SCREEN' : k === 'transcript' ? 'HEARD' : 'NOTE'
@@ -400,7 +419,7 @@ function App() {
         text = await extractPdfText(f)
         if (!text.trim()) { setError('This PDF has no selectable text (it may be a scan). Copy the text and paste it here instead.'); return }
       } else text = await f.text()
-      if (text.trim().length > MAX_PREP) flash('Long file: only the first ' + MAX_PREP + ' characters are used.')
+      if (text.trim().length > MAX_PREP) flash('Long file: only the first ' + MAX_PREP + ' characters are used.', 'info')
       setPrepDraft(cleanPrep(text))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read that file.')
@@ -409,7 +428,7 @@ function App() {
   useEffect(() => {
     const id = active?.id
     const v = id ? loadPrep(store, id) : ''
-    setPrep(v); prepRef.current = v; setPrepDraft(v); setPrepOpen(false); setMenuOpen(false); setStudyOpen(false)
+    setPrep(v); prepRef.current = v; setPrepDraft(v); setPrepOpen(false); setMenuOpen(false); setStudyOpen(false); clearAttachments()
   }, [active?.id])
 
   function startListening() {
@@ -599,6 +618,41 @@ function App() {
     }
     await readImage(toJpeg(v, v.videoWidth, v.videoHeight), !onlyIfChanged)
   }
+  // Picking a file or photo only attaches it: it waits above the text box until you press send.
+  function addAttachment(f: File) {
+    const kind = fileKind(f.name, f.type)
+    const refusal = unsupportedMessage(kind, f.name)
+    if (refusal) { setError(refusal); return }
+    if (kind === 'audio' && f.size > MAX_AUDIO_BYTES) { setError('That audio file is too long. NOVA can transcribe clips up to about 3 MB, roughly 3 minutes.'); return }
+    if (kind !== 'image' && kind !== 'audio' && f.size > MAX_FILE_BYTES) { setError('That file is too large. The limit is 25 MB.'); return }
+    if (attachments.length >= 5) { setError('You can attach up to 5 files at a time.'); return }
+    const preview = kind === 'image' ? URL.createObjectURL(f) : undefined
+    setAttachments(list => [...list, { id: Math.random().toString(36).slice(2), file: f, preview }])
+  }
+  function removeAttachment(id: string) {
+    setAttachments(list => { list.filter(x => x.id === id).forEach(x => x.preview && URL.revokeObjectURL(x.preview)); return list.filter(x => x.id !== id) })
+  }
+  function clearAttachments() {
+    setAttachments(list => { list.forEach(x => x.preview && URL.revokeObjectURL(x.preview)); return [] })
+  }
+
+  // Send: with files attached, your message (if any) is saved first, then NOVA reads each file in turn.
+  async function sendAll() {
+    if (!attachments.length) return sendNote()
+    const a = activeRef.current
+    if (!a) return
+    const text = noteText.trim()
+    const files = attachments.map(x => x.file)
+    clearAttachments(); setNoteText('')
+    if (text) {
+      const { error } = await supabase.from('notes').insert({ session_id: a.id, content: text })
+      if (error) { setError(sessionGone(error) ? GONE_MESSAGE : error.message); return }
+      await loadNotes(a.id)
+      await new Promise(r => setTimeout(r, 60)) // let the new note reach notesRef before the files are read
+    }
+    for (const f of files) await readFile(f)
+  }
+
   // Any file from the + menu: images are read by the AI, audio is transcribed, and documents are opened here
   // (PDF, Word, Excel, PowerPoint, text, code, web pages), saved in the session, and answered.
   async function readFile(f: File) {
@@ -622,34 +676,70 @@ function App() {
     await readDocument(f)
   }
 
-  // Reads a document, saves its text in the session (so later questions can use it), then answers it directly.
+  // One call to the AI server, returning its text.
+  async function postAssist(body: Record<string, unknown>): Promise<string> {
+    const { data: s } = await supabase.auth.getSession()
+    const r = await fetch('/api/assist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
+      body: JSON.stringify(body)
+    })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(j.error || 'NOVA loaded the file but could not answer yet. You can still ask about it.')
+    return String(j.text ?? '').trim()
+  }
+
+  // The full text of long files added on this device, for searching.
+  async function bigDocs(): Promise<{ name: string; text: string }[]> {
+    const out: { name: string; text: string }[] = []
+    for (const n of notesRef.current) {
+      if (n.kind !== 'screen') continue
+      const f = parseFileNote(n.content)
+      if (!f?.preview) continue
+      const text = await docStore.load(String(n.id))
+      if (text) out.push({ name: f.name, text })
+    }
+    return out
+  }
+
+  // Reads the WHOLE document, saves it in the session (so later questions can use it), then answers it directly.
+  // A short file is kept whole inside the session. A long file keeps a preview there and its full text on this device,
+  // where later questions search it. The AI reads a file of up to about 120 pages in one go and a longer one in parts.
   async function readDocument(f: File) {
     const a = activeRef.current
     if (!a || readBusyRef.current) return
     if (f.size > MAX_FILE_BYTES) { setError('That file is too large. The limit is 25 MB.'); return }
-    readBusyRef.current = true; setReadBusy(true)
+    readBusyRef.current = true; setReadBusy(true); setReadLabel('NOVA is opening the file')
     try {
-      const raw = await extractFileText(f, extractPdfText)
-      if (!raw.trim()) throw new Error(fileKind(f.name, f.type) === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as a photo or screenshot instead.' : 'NOVA found no readable text in that file.')
-      const { text, cut, total } = capText(raw)
+      const raw = (await extractFileText(f, extractPdfText)).trim()
+      if (!raw) throw new Error(fileKind(f.name, f.type) === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as a photo or screenshot instead.' : 'NOVA found no readable text in that file.')
+      const total = raw.length
+      const whole = total <= DB_NOTE_CHARS
       // the conversation so far, taken before the file is added so the file is not sent twice
       const context = notesRef.current.slice(-12).map(n => ({ kind: n.kind, content: n.content }))
-      const saved = await supabase.from('notes').insert({ session_id: a.id, content: fileNote(f.name, text, total, cut), kind: 'screen' })
+      const saved = await supabase.from('notes').insert({ session_id: a.id, content: fileNote(f.name, whole ? raw : raw.slice(0, PREVIEW_CHARS), total, !whole), kind: 'screen' }).select('id').single()
       if (saved.error) { if (sessionGone(saved.error)) return; throw new Error(saved.error.message) }
+      if (!whole && saved.data?.id) await docStore.save(String(saved.data.id), raw)
       if (activeRef.current?.id === a.id) await loadNotes(a.id)
 
-      const { data: s } = await supabase.auth.getSession()
-      const r = await fetch('/api/assist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-        body: JSON.stringify({
-          task: 'file', mode: a.mode, name: f.name, fileText: text, style: settingsRef.current.style,
-          notes: [...context, ...buildContext({ prep: prepRef.current, lang: langRef.current, quick: null })]
-        })
-      })
-      const j = await r.json().catch(() => ({}))
-      if (!r.ok) throw new Error(j.error || 'NOVA loaded the file but could not answer yet. You can still ask about it.')
-      const answer = String(j.text ?? '').trim()
+      const style = settingsRef.current.style
+      const notes = [...context, ...buildContext({ prep: prepRef.current, lang: langRef.current, quick: null })]
+      let answer: string
+      if (total <= FULL_PASS_CHARS) {
+        setReadLabel('NOVA is reading the whole file')
+        answer = await postAssist({ task: 'file', mode: a.mode, name: f.name, fileText: raw, style, notes })
+      } else {
+        // a very long file: read it part by part, then answer from what each part said
+        const parts = splitForSections(raw, SECTION_CHARS)
+        const digests: string[] = []
+        for (let i = 0; i < parts.length; i++) {
+          setReadLabel(`NOVA is reading part ${i + 1} of ${parts.length}`)
+          const d = await postAssist({ task: 'file', mode: a.mode, name: f.name, fileText: parts[i], section: { i: i + 1, n: parts.length } })
+          digests.push(`PART ${i + 1} OF ${parts.length}\n${d}`)
+        }
+        setReadLabel('NOVA is writing the answer')
+        answer = await postAssist({ task: 'file', mode: a.mode, name: f.name, fileText: digests.join('\n\n'), digest: true, style, notes })
+      }
       if (!answer) throw new Error('NOVA loaded the file but returned no answer. You can still ask about it.')
       const ai = await supabase.from('notes').insert({ session_id: a.id, content: answer, kind: 'ai' }).select('id').single()
       if (ai.error) { if (!sessionGone(ai.error)) throw new Error(ai.error.message) }
@@ -666,7 +756,7 @@ function App() {
   async function readImage(b64: string, answer = false) {
     const a = activeRef.current
     if (!a || readBusyRef.current) return
-    readBusyRef.current = true; setReadBusy(true)
+    readBusyRef.current = true; setReadBusy(true); setReadLabel('NOVA is reading the image')
     try {
       const { data: s } = await supabase.auth.getSession()
       const body = answer
@@ -803,11 +893,14 @@ function App() {
   async function generateStudy(kind: 'quiz' | 'cards', count: number): Promise<string> {
     const a = activeRef.current
     if (!a) throw new Error('Open a session first.')
+    // for long files, a sample taken evenly from the whole text
+    const docs = await bigDocs()
+    const samples = docs.map(d => ({ kind: 'screen', content: `[File sample: ${d.name}]\n${sampleEvenly(d.text, Math.floor(40000 / docs.length))}` }))
     const { data: s } = await supabase.auth.getSession()
     const r = await fetch('/api/assist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-      body: JSON.stringify({ task: 'study', kind, count, mode: a.mode, notes: notesRef.current.map(n => ({ kind: n.kind, content: n.content })) })
+      body: JSON.stringify({ task: 'study', kind, count, mode: a.mode, notes: [...notesRef.current.map(n => ({ kind: n.kind, content: n.content })), ...samples] })
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || 'Could not make study material. Try again.')
@@ -818,7 +911,7 @@ function App() {
     const cfg = settingsRef.current
     if (!force && (cfg.learn === false || learnedRef.current.has(s.id))) return
     const usable = list.filter(n => n.kind !== 'ai')
-    if (usable.length < (force ? 1 : 4)) { if (force) flash('Add a few notes first, then NOVA can learn from them'); return }
+    if (usable.length < (force ? 1 : 4)) { if (force) flash('Add a few notes first, then NOVA can learn from them', 'info'); return }
     learnedRef.current.add(s.id)
     try {
       const { data: sess } = await supabase.auth.getSession()
@@ -839,7 +932,7 @@ function App() {
         .map(f => f.trim().slice(0, 300))
         .filter(f => f && !known.includes(f.toLowerCase()))
         .slice(0, 4)
-      if (!fresh.length) { if (force) flash('Nothing new to learn yet'); return }
+      if (!fresh.length) { if (force) flash('Nothing new to learn yet', 'info'); return }
       await saveSettings({ ...now, learned: [...(now.learned ?? []), ...fresh].slice(-60) })
       flash(`NOVA learned ${fresh.length} new thing${fresh.length > 1 ? 's' : ''} about you`)
     } catch { /* learning is best effort */ }
@@ -901,7 +994,11 @@ function App() {
       const base = notesRef.current.map(n => ({ kind: n.kind, content: n.content }))
       const full = false // every ask is answered directly; only importing a meeting writes a summary
       // prep, reply language and quick-reply instructions ride along with the request but are not saved as notes
-      const list = [...base, ...buildContext({ prep: prepRef.current, lang: langRef.current, quick })]
+      // long files added on this device: send the passages that best match the question
+      const docs = await bigDocs()
+      const query = notesRef.current.filter(n => n.kind === 'transcript' || n.kind === 'note').slice(-2).map(n => n.content).join(' ')
+      const excerpts = docs.length ? pickExcerpts(query, docs) : ''
+      const list = [...base, ...(excerpts ? [{ kind: 'file', content: excerpts }] : []), ...buildContext({ prep: prepRef.current, lang: langRef.current, quick })]
       const text = await requestAi(a.mode, list, full)
       const { data: saved, error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'ai' }).select('id').single()
       if (error) { if (!sessionGone(error)) throw new Error(error.message) }
@@ -954,7 +1051,7 @@ function App() {
       ))}
       {interim && <div className="bubble transcript live"><div className="meta">Listening…</div>{interim}</div>}
       {aiBusy && <Thinking label={thinkingLabel} />}
-      {readBusy && <Thinking label="NOVA is reading the image" />}
+      {readBusy && <Thinking label={readLabel} />}
       <div ref={endRef} className="feed-end" />
     </>
   )
@@ -981,7 +1078,7 @@ function App() {
   const actionRef = useRef<(a: any) => void>(() => undefined)
   actionRef.current = (a: any) => {
     if (a?.type === 'notice') { setNotice(String(a.text || '')); setTimeout(() => setNotice(''), 7000); return }
-    if (!activeRef.current) { flash('Open a session first.'); return }
+    if (!activeRef.current) { flash('Open a session first.', 'bad'); return }
     if (a?.type === 'ask') void askNova()
     else if (a?.type === 'listen') { if (wantRef.current) stopListening(); else startListening() }
     else if (a?.type === 'screen') void (async () => { if (!streamRef.current) await startShare(); await readShared(false) })()
@@ -1038,8 +1135,17 @@ function App() {
             <div className="system-status"><span className="status-dot" />Synced</div>
           </header>
         )}
-        {notice && <div className="toast ok-toast"><span>{notice}</span></div>}
-        {error && <div className="toast"><span>{error}</span><button className="ghost" onClick={() => setError('')}>✕</button></div>}
+        <div className="nova-toasts" aria-live="polite">
+          {toasts.map(t => (
+            <div key={t.id} className={`nova-toast ${t.kind}`} role={t.kind === 'bad' ? 'alert' : 'status'}
+              style={{ ['--ms' as string]: `${toastMs(t.kind, t.text)}ms` }} onClick={() => setToasts(list => list.filter(x => x.id !== t.id))}>
+              <span className="nova-toast-icon" aria-hidden="true">{t.kind === 'good' ? '✓' : t.kind === 'bad' ? '!' : 'i'}</span>
+              <span className="nova-toast-text">{t.text}</span>
+              <button className="nova-toast-x" aria-label="Dismiss">✕</button>
+              <i className="nova-toast-bar" />
+            </div>
+          ))}
+        </div>
 
         {view === 'profile' && <Profile user={auth.user} sessionCount={sessions.length} onDeleteAll={deleteAllData} onSignOut={() => void supabase.auth.signOut()} />}
         {view === 'settings' && <SettingsPage settings={settings} onChange={saveSettings} />}
@@ -1184,8 +1290,10 @@ function App() {
               onToggleCapture={capturing ? stopCapture : startCapture}
               onReadNow={() => readShared(false)}
               onToggleWatch={() => setWatching(!watching)}
-              onFile={f => void readFile(f)}
-              onSend={sendNote}
+              attachments={attachments.map(x => ({ id: x.id, name: x.file.name, size: x.file.size, image: Boolean(x.preview), preview: x.preview }))}
+              onRemoveAttachment={removeAttachment}
+              onFile={addAttachment}
+              onSend={sendAll}
             />
           </section>
         )}
