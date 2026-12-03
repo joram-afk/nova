@@ -23,8 +23,8 @@ function loadPdfJs(): Promise<any> {
   return loading
 }
 
-// Returns the text of a PDF (first pages only). Empty string means the PDF has no selectable text, e.g. a scan.
-export async function extractPdfText(file: File, maxPages = 30): Promise<string> {
+// Returns the text of the WHOLE PDF, every page. Empty string means the PDF has no selectable text, e.g. a scan.
+export async function extractPdfText(file: Blob, maxPages = Infinity): Promise<string> {
   const pdfjs = await loadPdfJs()
   const data = new Uint8Array(await file.arrayBuffer())
   let doc: any
@@ -41,4 +41,27 @@ export async function extractPdfText(file: File, maxPages = 30): Promise<string>
     pages.push(joinPdfItems(content.items))
   }
   return pages.join('\n\n').trim()
+}
+
+// ---------- showing a PDF as it is ----------
+// Opens a PDF for viewing: `pages` is the number of pages, and draw(n, canvas, width) paints page n onto a canvas `width` pixels wide.
+export async function openPdfForView(blob: Blob): Promise<{ pages: number; draw: (n: number, canvas: HTMLCanvasElement, width: number) => Promise<void>; close: () => void }> {
+  const pdfjs = await loadPdfJs()
+  const data = new Uint8Array(await blob.arrayBuffer())
+  let doc: any
+  try { doc = await pdfjs.getDocument({ data }).promise } catch { throw new Error('Could not open this PDF.') }
+  return {
+    pages: doc.numPages,
+    draw: async (n, canvas, width) => {
+      const page = await doc.getPage(n)
+      const base = page.getViewport({ scale: 1 })
+      const ratio = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1))
+      const scale = (width / base.width) * ratio
+      const vp = page.getViewport({ scale })
+      canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height)
+      canvas.style.width = '100%'; canvas.style.height = 'auto'
+      await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise
+    },
+    close: () => { try { doc.destroy() } catch { /* already closed */ } }
+  }
 }

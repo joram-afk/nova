@@ -145,10 +145,44 @@ export function odfText(xml: string): string {
 const attr = (tag: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1] ?? ''
 const colIndex = (ref: string) => { let n = 0; for (const ch of ref.replace(/[^A-Za-z]/g, '').toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64); return Math.max(0, n - 1) }
 
-// Spreadsheet: each sheet becomes tab-separated rows, with its name above. At most 300 rows per sheet.
-export function xlsxText(files: Map<string, string>, maxRows = 300): string {
+// Excel stores a date as a number of days (42736.0993 is 1 Jan 2017, 02:23). Cells formatted as dates are shown as dates.
+const BUILTIN_DATE_FORMATS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58])
+function isDateFormat(code: string): boolean {
+  const c = code.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(/\[[^\]]*\]/g, '')
+  return /[dmyhs]/i.test(c)
+}
+// The numbers of the cell styles that show a date or a time.
+export function dateStyles(styles: string): Set<number> {
+  const custom = new Map<number, string>()
+  for (const m of styles.matchAll(/<numFmt\b[^>]*>/g)) custom.set(Number(attr(m[0], 'numFmtId')), decodeEntities(attr(m[0], 'formatCode')))
+  const xfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles)?.[1] ?? ''
+  const out = new Set<number>()
+  let i = 0
+  for (const m of xfs.matchAll(/<xf\b[^>]*>/g)) {
+    const id = Number(attr(m[0], 'numFmtId'))
+    const code = custom.get(id)
+    if (BUILTIN_DATE_FORMATS.has(id) || (code !== undefined && isDateFormat(code))) out.add(i)
+    i++
+  }
+  return out
+}
+export function excelDate(serial: number, d1904 = false): string {
+  let days = Math.floor(serial)
+  let secs = Math.round((serial - days) * 86400)
+  if (secs >= 86400) { secs -= 86400; days += 1 }
+  const time = [Math.floor(secs / 3600), Math.floor((secs % 3600) / 60), secs % 60].map(n => String(n).padStart(2, '0')).join(':')
+  if (!d1904 && serial < 1) return time // a time of day with no date
+  if (!d1904 && days < 61) days += 1 // Excel counts a 29 Feb 1900 that never existed
+  const date = new Date((d1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30)) + days * 86400000).toISOString().slice(0, 10)
+  return secs === 0 ? date : `${date} ${time}`
+}
+
+// Spreadsheet: each sheet becomes tab-separated rows, with its name above. Every row is read unless a limit is given.
+export function xlsxText(files: Map<string, string>, maxRows = Infinity): string {
   const shared = [...(files.get('xl/sharedStrings.xml') ?? '').matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)]
     .map(m => decodeEntities([...m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(x => x[1]).join('')))
+  const dates = dateStyles(files.get('xl/styles.xml') ?? '')
+  const d1904 = /<workbookPr\b[^>]*date1904="(?:1|true)"/.test(files.get('xl/workbook.xml') ?? '')
   const rels = new Map<string, string>()
   for (const m of (files.get('xl/_rels/workbook.xml.rels') ?? '').matchAll(/<Relationship\b[^>]*>/g)) {
     rels.set(attr(m[0], 'Id'), attr(m[0], 'Target').replace(/^\/?(xl\/)?/, 'xl/'))
@@ -172,6 +206,7 @@ export function xlsxText(files: Map<string, string>, maxRows = 300): string {
         if (type === 's') val = shared[Number(v)] ?? ''
         else if (type === 'inlineStr') val = decodeEntities([...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(x => x[1]).join(''))
         else if (type === 'b') val = v === '1' ? 'TRUE' : 'FALSE'
+        else if ((type === '' || type === 'n') && v !== '' && dates.has(Number(attr(c[1], 's'))) && Number.isFinite(Number(v))) val = excelDate(Number(v), d1904)
         else val = decodeEntities(v)
         cells[colIndex(attr(c[1], 'r'))] = val
       }
@@ -194,7 +229,7 @@ export async function extractFileText(file: File, pdf: (f: File) => Promise<stri
     const z = await readZip(await file.arrayBuffer(), n => /^ppt\/slides\/slide\d+\.xml$/.test(n))
     return pptxText([...z].map(([name, xml]) => ({ n: Number(/slide(\d+)\.xml$/.exec(name)?.[1] ?? 0), xml })))
   }
-  if (kind === 'xlsx') return xlsxText(await readZip(await file.arrayBuffer(), n => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n)))
+  if (kind === 'xlsx') return xlsxText(await readZip(await file.arrayBuffer(), n => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || n === 'xl/styles.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n)))
   if (kind === 'odf') return odfText((await readZip(await file.arrayBuffer(), n => n === 'content.xml')).get('content.xml') ?? '')
   const text = await file.text()
   if (kind === 'html') return stripHtml(text)
@@ -203,17 +238,57 @@ export async function extractFileText(file: File, pdf: (f: File) => Promise<stri
   throw new Error(`NOVA cannot read ${file.name}. It works with PDF, Word, Excel, PowerPoint, text and code files, images, and short audio clips.`)
 }
 
+// ---------- sizes and names the way the phone shows them ----------
+// Android and Google Drive count in thousands (246 kB), so the app does too. Counting in 1024s showed 240 KB for the same file.
+export function formatBytes(n: number): string {
+  const b = Math.max(0, Math.round(Number(n) || 0))
+  if (b < 1000) return `${b} B`
+  const [v, unit] = b >= 1e9 ? [b / 1e9, 'GB'] : b >= 1e6 ? [b / 1e6, 'MB'] : [b / 1e3, 'kB']
+  return `${v >= 100 ? Math.round(v) : v.toFixed(2)} ${unit}`
+}
+
+// A short name for the kind of file, shown beside its size.
+export function fileTypeLabel(name: string, type = ''): string {
+  const ext = (String(name).split('.').pop() || '').toLowerCase()
+  const k = fileKind(name, type)
+  if (k === 'pdf') return 'PDF'
+  if (k === 'docx') return 'Word'
+  if (k === 'pptx') return 'PowerPoint'
+  if (k === 'xlsx') return 'Excel'
+  if (k === 'odf') return ext === 'ods' ? 'Spreadsheet' : ext === 'odp' ? 'Presentation' : 'Document'
+  if (k === 'image') return 'Image'
+  if (k === 'audio') return 'Audio'
+  if (k === 'html') return 'Web page'
+  if (k === 'text') return ext === 'csv' || ext === 'tsv' ? 'Table' : ext === 'txt' || ext === 'md' || ext === 'log' ? 'Text' : ext ? ext.toUpperCase() : 'Text'
+  return ext ? ext.toUpperCase() : 'File'
+}
+
 // ---------- how a file is stored in a session ----------
 // The text is saved as a session note that starts with a header line, so later questions can use it.
 // preview = true: only the beginning is in the note; the whole text is kept on the device that added the file.
-export function fileNote(name: string, text: string, total: number, preview: boolean): string {
+// `bytes` is the size of the original file, so the file can be shown by name and size without counting letters.
+export function fileNote(name: string, text: string, bytes: number, preview: boolean): string {
   const cleanName = name.replace(/[\]\n\r]/g, ' ').slice(0, 120)
-  return `[File: ${cleanName} · ${total.toLocaleString('en-US')} characters${preview ? ' · preview only, full text on this device' : ''}]\n${text}`
+  return `[File: ${cleanName} · ${formatBytes(bytes)}${preview ? ' · preview only, full text on this device' : ''}]\n${text}`
 }
 
-export function parseFileNote(content: string): { name: string; meta: string; body: string; preview: boolean } | null {
+// `shown` is what the person sees beside the name: the size only. Older notes counted characters; that is never shown.
+export function parseFileNote(content: string): { name: string; meta: string; shown: string; body: string; preview: boolean } | null {
   const m = /^\[File: ([^\n]*?)(?: · ([^\]\n]*))?\]\n/.exec(content)
   if (!m) return null
   const meta = m[2] ?? ''
-  return { name: m[1], meta, body: content.slice(m[0].length), preview: meta.includes('preview only') }
+  const shown = meta.split(' · ').filter(x => x && !/characters|preview only/i.test(x)).join(' · ')
+  return { name: m[1], meta, shown, body: content.slice(m[0].length), preview: meta.includes('preview only') }
+}
+
+// ---------- a photo shared in the chat ----------
+// The chat shows the photo itself, not words. The note only marks where it was shared and what it was called.
+const IMAGE_MARK = '▣ Image shared'
+export function imageNote(name: string): string {
+  const clean = name.replace(/[\n\r]/g, ' ').trim().slice(0, 120)
+  return clean ? `${IMAGE_MARK} · ${clean}` : IMAGE_MARK
+}
+export function parseImageNote(content: string): { name: string } | null {
+  const m = /^▣ Image shared(?: · (.+))?$/.exec(content.trim())
+  return m ? { name: m[1] ?? 'Photo' } : null
 }

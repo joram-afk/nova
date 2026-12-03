@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { capText, decodeEntities, docxText, fileKind, fileNote, looksLikeText, odfText, parseFileNote, pptxText, readZip, stripHtml, unsupportedMessage, xlsxText } from './files'
+import { capText, decodeEntities, docxText, fileKind, fileNote, dateStyles, excelDate, fileTypeLabel, formatBytes, imageNote, looksLikeText, odfText, parseFileNote, parseImageNote, pptxText, readZip, stripHtml, unsupportedMessage, xlsxText } from './files'
 
 // A small zip builder for the tests: entries can be stored or deflated.
 async function deflate(data: Uint8Array): Promise<Uint8Array> {
@@ -88,7 +88,14 @@ describe('office files', () => {
     ])
     expect(xlsxText(files)).toBe('Sheet: Marks\nName\t\tScore\nAna\t7.5\tTRUE')
   })
-  it('limits very long sheets', () => {
+  it('reads every row of a long sheet by default', () => {
+    const rows = Array.from({ length: 5000 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i}</v></c></row>`).join('')
+    const files = new Map([['xl/worksheets/sheet1.xml', `<sheetData>${rows}</sheetData>`]])
+    const lines = xlsxText(files).split('\n')
+    expect(lines.length).toBe(5001)
+    expect(lines.at(-1)).toBe('4999')
+  })
+  it('can still be told to stop early', () => {
     const rows = Array.from({ length: 10 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i}</v></c></row>`).join('')
     const files = new Map([['xl/worksheets/sheet1.xml', `<sheetData>${rows}</sheetData>`]])
     const out = xlsxText(files, 3)
@@ -111,20 +118,79 @@ describe('readZip', () => {
 })
 
 describe('file notes', () => {
-  it('saves a header and reads it back', () => {
-    const note = fileNote('Week 3 notes.pdf', 'Body text', 52000, true)
-    expect(note.startsWith('[File: Week 3 notes.pdf · 52,000 characters · preview only, full text on this device]\n')).toBe(true)
-    expect(parseFileNote(note)).toEqual({ name: 'Week 3 notes.pdf', meta: '52,000 characters · preview only, full text on this device', body: 'Body text', preview: true })
+  it('saves a header with the size, and reads it back', () => {
+    const note = fileNote('Week 3 notes.pdf', 'Body text', 246000, true)
+    expect(note.startsWith('[File: Week 3 notes.pdf · 246 kB · preview only, full text on this device]\n')).toBe(true)
+    expect(parseFileNote(note)).toEqual({ name: 'Week 3 notes.pdf', meta: '246 kB · preview only, full text on this device', shown: '246 kB', body: 'Body text', preview: true })
   })
   it('a small file is stored whole', () => {
-    const p = parseFileNote(fileNote('a.txt', 'All of it', 9, false))
-    expect(p).toEqual({ name: 'a.txt', meta: '9 characters', body: 'All of it', preview: false })
+    const p = parseFileNote(fileNote('a.txt', 'All of it', 54, false))
+    expect(p).toEqual({ name: 'a.txt', meta: '54 B', shown: '54 B', body: 'All of it', preview: false })
+  })
+  it('never shows a character count, even for notes saved by an older version', () => {
+    const p = parseFileNote('[File: old.pdf · 12,223 characters]\nText')
+    expect(p?.shown).toBe('')
+    expect(parseFileNote('[File: old.pdf · 52,000 characters · preview only, full text on this device]\nText')?.shown).toBe('')
   })
   it('ignores ordinary notes', () => {
     expect(parseFileNote('just a note')).toBeNull()
     expect(parseFileNote('[File: x]no newline')).toBeNull()
   })
   it('cleans odd characters out of the name', () => {
-    expect(fileNote('a]b\nc.txt', 'x', 1, false).split('\n')[0]).toBe('[File: a b c.txt · 1 characters]')
+    expect(fileNote('a]b\nc.txt', 'x', 1, false).split('\n')[0]).toBe('[File: a b c.txt · 1 B]')
+  })
+})
+
+describe('sizes', () => {
+  it('counts in thousands, like the phone and Google Drive do', () => {
+    expect(formatBytes(246000)).toBe('246 kB') // the Lecture 4 PDF: 246 kB on the phone, was shown as 240 KB
+    expect(formatBytes(11480)).toBe('11.48 kB')
+    expect(formatBytes(7000000)).toBe('7.00 MB')
+    expect(formatBytes(54)).toBe('54 B')
+    expect(formatBytes(0)).toBe('0 B')
+    expect(formatBytes(4450000)).toBe('4.45 MB')
+  })
+  it('names the kind of file', () => {
+    expect(fileTypeLabel('a.pdf')).toBe('PDF')
+    expect(fileTypeLabel('a.docx')).toBe('Word')
+    expect(fileTypeLabel('a.xlsx')).toBe('Excel')
+    expect(fileTypeLabel('a.csv')).toBe('Table')
+    expect(fileTypeLabel('a.png')).toBe('Image')
+    expect(fileTypeLabel('a.py')).toBe('PY')
+  })
+})
+
+describe('image notes', () => {
+  it('marks a shared photo with its name and reads it back', () => {
+    expect(parseImageNote(imageNote('IMG_0001.png'))).toEqual({ name: 'IMG_0001.png' })
+  })
+  it('still understands the marker older versions saved', () => {
+    expect(parseImageNote('▣ Image shared')).toEqual({ name: 'Photo' })
+  })
+  it('ignores ordinary notes', () => {
+    expect(parseImageNote('I shared an image earlier')).toBeNull()
+  })
+})
+
+describe('spreadsheet dates', () => {
+  it('turns Excel day numbers into dates and times', () => {
+    expect(excelDate(42736.099305555559)).toBe('2017-01-01 02:23:00') // from the Citi Bike sheet
+    expect(excelDate(42736)).toBe('2017-01-01')
+    expect(excelDate(0.5)).toBe('12:00:00')
+    expect(excelDate(1)).toBe('1900-01-01')
+    expect(excelDate(61)).toBe('1900-03-01')
+    expect(excelDate(45000.9999999)).toBe('2023-03-16')
+    expect(excelDate(0, true)).toBe('1904-01-01')
+  })
+  it('finds which styles are dates, built in or custom', () => {
+    const styles = '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd hh:mm"/><numFmt numFmtId="165" formatCode="#,##0.00&quot; kms&quot;"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="2"/></cellXfs></styleSheet>'
+    expect([...dateStyles(styles)]).toEqual([1, 2])
+  })
+  it('shows date cells as dates and leaves ordinary numbers alone', () => {
+    const files = new Map([
+      ['xl/styles.xml', '<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="22"/></cellXfs></styleSheet>'],
+      ['xl/worksheets/sheet1.xml', '<sheetData><row r="1"><c r="A1" s="1"><v>42736.099305555559</v></c><c r="B1" s="0"><v>42736.099305555559</v></c><c r="C1"><v>7</v></c></row></sheetData>']
+    ])
+    expect(xlsxText(files)).toBe('Sheet: Sheet 1\n2017-01-01 02:23:00\t42736.099305555559\t7')
   })
 })
