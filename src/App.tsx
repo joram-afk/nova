@@ -18,7 +18,10 @@ import './composer.css'
 import './nova-extras.css'
 import { extractPdfText } from './lib/pdf'
 import RichText, { preloadRich } from './RichText'
-import { DB_NOTE_CHARS, extractFileText, FULL_PASS_CHARS, fileKind, fileNote, MAX_AUDIO_BYTES, MAX_FILE_BYTES, parseFileNote, PREVIEW_CHARS, SECTION_CHARS, unsupportedMessage } from './lib/files'
+import { DB_NOTE_CHARS, extractFileText, FULL_PASS_CHARS, fileKind, fileNote, fileTypeLabel, imageNote, MAX_AUDIO_BYTES, MAX_FILE_BYTES, parseFileNote, parseImageNote, PREVIEW_CHARS, SECTION_CHARS, unsupportedMessage } from './lib/files'
+import type { FileKind } from './lib/files'
+import { fileStore } from './lib/filestore'
+import { FileBubble, NoteEditor } from './Files'
 import { pickExcerpts, sampleEvenly, splitForSections } from './lib/docsearch'
 import { createDocStore } from './lib/docstore'
 import { nextToasts, toastMs } from './lib/toast'
@@ -32,6 +35,7 @@ import type { Lang, QuickKey } from './lib/prep'
 type Mode = 'Meeting' | 'Interview'
 type View = 'dashboard' | 'sessions' | 'profile' | 'settings'
 interface Row { id: string; title: string; mode: Mode; created_at: string }
+interface Attached { id: string; file: File; kind: FileKind; status: 'loading' | 'ready'; preview?: string; text?: string; jpeg?: string }
 interface Note { id: string; content: string; kind: 'note' | 'transcript' | 'ai' | 'screen'; created_at: string }
 
 const canShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia
@@ -88,18 +92,6 @@ function useTypewriter(full: string, on: boolean, onDone: () => void): string {
 // Where the full text of long files is kept on this device.
 const docStore = createDocStore()
 
-// A shared file in the feed: its name and size, with a short preview that opens on tap. The full text stays in the session.
-function FileCard({ content }: { content: string }) {
-  const f = parseFileNote(content)
-  if (!f) return null
-  return (
-    <details className="file-card">
-      <summary><span>▤ {f.name}</span><small>{f.meta}</small></summary>
-      <pre>{f.body.slice(0, 1500)}{f.body.length > 1500 ? '\n…' : ''}</pre>
-    </details>
-  )
-}
-
 function renderAi(text: string): ReactNode {
   const inline = (s: string) =>
     s.split(/(\*\*[^*]+\*\*)/g).map((p, i) =>
@@ -130,7 +122,12 @@ function App() {
   const [noteText, setNoteText] = useState('')
   const [toasts, setToasts] = useState<{ id: number; kind: ToastKind; text: string }[]>([])
   const toastIdRef = useRef(0)
-  const [attachments, setAttachments] = useState<{ id: string; file: File; preview?: string }[]>([])
+  // Files and photos waiting above the text box. Each is opened completely as soon as it is picked ('loading' then 'ready'),
+  // so by the time you press send there is nothing left to wait for.
+  const [attachments, setAttachments] = useState<Attached[]>([])
+  const attachRef = useRef<Attached[]>([])
+  const removedRef = useRef<Set<string>>(new Set())
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [listening, setListening] = useState(false)
   const [interim, setInterim] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
@@ -416,7 +413,7 @@ function App() {
       let text = ''
       if (isPdf) {
         setPrepReading(true)
-        text = await extractPdfText(f)
+        text = await extractPdfText(f, 30)
         if (!text.trim()) { setError('This PDF has no selectable text (it may be a scan). Copy the text and paste it here instead.'); return }
       } else text = await f.text()
       if (text.trim().length > MAX_PREP) flash('Long file: only the first ' + MAX_PREP + ' characters are used.', 'info')
@@ -618,31 +615,58 @@ function App() {
     }
     await readImage(toJpeg(v, v.videoWidth, v.videoHeight), !onlyIfChanged)
   }
-  // Picking a file or photo only attaches it: it waits above the text box until you press send.
+  // Picking a file or photo attaches it and opens it COMPLETELY right away: the whole file is read, a photo is decoded,
+  // a document's text is extracted. The chip shows a spinner meanwhile. Pressing send then only has to send.
+  function setAttach(fn: (list: Attached[]) => Attached[]) { attachRef.current = fn(attachRef.current); setAttachments(attachRef.current) }
   function addAttachment(f: File) {
     const kind = fileKind(f.name, f.type)
     const refusal = unsupportedMessage(kind, f.name)
     if (refusal) { setError(refusal); return }
     if (kind === 'audio' && f.size > MAX_AUDIO_BYTES) { setError('That audio file is too long. NOVA can transcribe clips up to about 3 MB, roughly 3 minutes.'); return }
     if (kind !== 'image' && kind !== 'audio' && f.size > MAX_FILE_BYTES) { setError('That file is too large. The limit is 25 MB.'); return }
-    if (attachments.length >= 5) { setError('You can attach up to 5 files at a time.'); return }
-    const preview = kind === 'image' ? URL.createObjectURL(f) : undefined
-    setAttachments(list => [...list, { id: Math.random().toString(36).slice(2), file: f, preview }])
+    if (attachRef.current.length >= 5) { setError('You can attach up to 5 files at a time.'); return }
+    const id = Math.random().toString(36).slice(2)
+    setAttach(list => [...list, { id, file: f, kind, status: 'loading' }])
+    void prepareAttachment(id, f, kind)
+  }
+  async function prepareAttachment(id: string, f: File, kind: FileKind) {
+    let preview: string | undefined
+    const drop = (m: string) => { if (preview) URL.revokeObjectURL(preview); setAttach(list => list.filter(x => x.id !== id)); setError(m) }
+    try {
+      // The whole file is copied into memory first. A phone can lose access to a picked file, which left the chip empty.
+      const file = new File([await f.arrayBuffer()], f.name, { type: f.type })
+      let text: string | undefined
+      let jpeg: string | undefined
+      if (kind === 'image') {
+        preview = URL.createObjectURL(file)
+        try { const img = new Image(); img.src = preview; await img.decode(); jpeg = toJpeg(img, img.naturalWidth, img.naturalHeight) }
+        catch { return drop('Could not open that image. If it is a HEIC photo, save it as a JPG first.') }
+      } else if (kind !== 'audio') {
+        text = (await extractFileText(file, extractPdfText)).trim()
+        if (!text) return drop(kind === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as photos or screenshots instead.' : `NOVA found no readable text in ${f.name}.`)
+      }
+      if (removedRef.current.has(id)) { if (preview) URL.revokeObjectURL(preview); return } // taken off while it was opening
+      setAttach(list => list.map(x => x.id === id ? { ...x, file, preview, text, jpeg, status: 'ready' } : x))
+    } catch (e) { drop(e instanceof Error ? e.message : `Could not open ${f.name}.`) }
   }
   function removeAttachment(id: string) {
-    setAttachments(list => { list.filter(x => x.id === id).forEach(x => x.preview && URL.revokeObjectURL(x.preview)); return list.filter(x => x.id !== id) })
+    removedRef.current.add(id)
+    attachRef.current.filter(x => x.id === id).forEach(x => x.preview && URL.revokeObjectURL(x.preview))
+    setAttach(list => list.filter(x => x.id !== id))
   }
   function clearAttachments() {
-    setAttachments(list => { list.forEach(x => x.preview && URL.revokeObjectURL(x.preview)); return [] })
+    attachRef.current.forEach(x => { removedRef.current.add(x.id); if (x.preview) URL.revokeObjectURL(x.preview) })
+    setAttach(() => [])
   }
 
-  // Send: with files attached, your message (if any) is saved first, then NOVA reads each file in turn.
+  // Send: with files attached, your message (if any) is saved first, then each file is added to the chat and NOVA answers it.
   async function sendAll() {
-    if (!attachments.length) return sendNote()
+    if (!attachRef.current.length) return sendNote()
+    if (attachRef.current.some(x => x.status === 'loading')) { setNotice('NOVA is still opening your files. One moment.'); return }
     const a = activeRef.current
     if (!a) return
     const text = noteText.trim()
-    const files = attachments.map(x => x.file)
+    const items = attachRef.current
     clearAttachments(); setNoteText('')
     if (text) {
       const { error } = await supabase.from('notes').insert({ session_id: a.id, content: text })
@@ -650,30 +674,12 @@ function App() {
       await loadNotes(a.id)
       await new Promise(r => setTimeout(r, 60)) // let the new note reach notesRef before the files are read
     }
-    for (const f of files) await readFile(f)
-  }
-
-  // Any file from the + menu: images are read by the AI, audio is transcribed, and documents are opened here
-  // (PDF, Word, Excel, PowerPoint, text, code, web pages), saved in the session, and answered.
-  async function readFile(f: File) {
-    const kind = fileKind(f.name, f.type)
-    if (kind === 'image') {
-      const url = URL.createObjectURL(f)
-      try {
-        const img = new Image(); img.src = url; await img.decode()
-        await readImage(toJpeg(img, img.naturalWidth, img.naturalHeight), true)
-      } catch { setError('Could not open that image.') }
-      URL.revokeObjectURL(url)
-      return
+    for (const it of items) {
+      for (let i = 0; i < 100 && readBusyRef.current; i++) await new Promise(r => setTimeout(r, 300)) // one file at a time
+      if (it.kind === 'image' && it.jpeg) await readImage(it.jpeg, true, it.file)
+      else if (it.kind === 'audio') await transcribeChunk(it.file)
+      else await readDocument(it.file, it.text)
     }
-    if (kind === 'audio') {
-      if (f.size > MAX_AUDIO_BYTES) { setError('That audio file is too long. NOVA can transcribe clips up to about 3 MB, roughly 3 minutes.'); return }
-      await transcribeChunk(f)
-      return
-    }
-    const refusal = unsupportedMessage(kind, f.name)
-    if (refusal) { setError(refusal); return }
-    await readDocument(f)
   }
 
   // One call to the AI server, returning its text.
@@ -705,20 +711,21 @@ function App() {
   // Reads the WHOLE document, saves it in the session (so later questions can use it), then answers it directly.
   // A short file is kept whole inside the session. A long file keeps a preview there and its full text on this device,
   // where later questions search it. The AI reads a file of up to about 120 pages in one go and a longer one in parts.
-  async function readDocument(f: File) {
+  async function readDocument(f: File, prepared?: string) {
     const a = activeRef.current
     if (!a || readBusyRef.current) return
     if (f.size > MAX_FILE_BYTES) { setError('That file is too large. The limit is 25 MB.'); return }
     readBusyRef.current = true; setReadBusy(true); setReadLabel('NOVA is opening the file')
     try {
-      const raw = (await extractFileText(f, extractPdfText)).trim()
+      const raw = (prepared ?? await extractFileText(f, extractPdfText)).trim()
       if (!raw) throw new Error(fileKind(f.name, f.type) === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as a photo or screenshot instead.' : 'NOVA found no readable text in that file.')
       const total = raw.length
       const whole = total <= DB_NOTE_CHARS
       // the conversation so far, taken before the file is added so the file is not sent twice
       const context = notesRef.current.slice(-12).map(n => ({ kind: n.kind, content: n.content }))
-      const saved = await supabase.from('notes').insert({ session_id: a.id, content: fileNote(f.name, whole ? raw : raw.slice(0, PREVIEW_CHARS), total, !whole), kind: 'screen' }).select('id').single()
+      const saved = await supabase.from('notes').insert({ session_id: a.id, content: fileNote(f.name, whole ? raw : raw.slice(0, PREVIEW_CHARS), f.size, !whole), kind: 'screen' }).select('id').single()
       if (saved.error) { if (sessionGone(saved.error)) return; throw new Error(saved.error.message) }
+      if (saved.data?.id) await fileStore.save(String(saved.data.id), { blob: f, name: f.name, type: f.type }) // the original, to open as it is
       if (!whole && saved.data?.id) await docStore.save(String(saved.data.id), raw)
       if (activeRef.current?.id === a.id) await loadNotes(a.id)
 
@@ -753,7 +760,7 @@ function App() {
   }
   // answer = true: the user shared this image on purpose, so NOVA answers it directly (like a typed message).
   // answer = false: automatic screen watching, which only notes what is on screen as background.
-  async function readImage(b64: string, answer = false) {
+  async function readImage(b64: string, answer = false, original?: File) {
     const a = activeRef.current
     if (!a || readBusyRef.current) return
     readBusyRef.current = true; setReadBusy(true); setReadLabel('NOVA is reading the image')
@@ -777,9 +784,10 @@ function App() {
       if (!text) throw new Error('The AI returned no answer. Try again.')
       if (answer) {
         // a small marker for the image, then NOVA's answer, typed out like any other reply
-        const first = await supabase.from('notes').insert({ session_id: a.id, content: '▣ Image shared', kind: 'note' })
+        const first = await supabase.from('notes').insert({ session_id: a.id, content: imageNote(original?.name ?? ''), kind: 'note' }).select('id').single()
         if (first.error) { if (!sessionGone(first.error)) throw new Error(first.error.message) }
         else {
+          if (original && first.data?.id) await fileStore.save(String(first.data.id), { blob: original, name: original.name, type: original.type })
           const { data: saved, error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'ai' }).select('id').single()
           if (error) { if (!sessionGone(error)) throw new Error(error.message) }
           else { if (saved?.id) setTypingId(saved.id as string); if (activeRef.current?.id === a.id) await loadNotes(a.id) }
@@ -1032,6 +1040,34 @@ function App() {
       {QUICK_KEYS.map(k => <button key={k} disabled={aiBusy} onClick={() => void askQuick(k)}>{QUICK[k].label}</button>)}
     </div>
   )
+  const noText = async () => undefined
+  // A file in the chat: just the file, by name, type and size. Tap it to open it as it is.
+  function renderFileNote(n: Note): ReactNode {
+    const f = parseFileNote(n.content)
+    if (!f) return null
+    const info = [fileTypeLabel(f.name), f.shown].filter(Boolean).join(' · ')
+    return <FileBubble id={String(n.id)} name={f.name} info={info} savedText={f.body} loadFullText={() => docStore.load(String(n.id))} />
+  }
+  // Saves a changed message. "Ask again" also replaces NOVA's earlier reply to it, like editing a message in Claude.
+  async function saveEdit(n: Note, text: string, ask: boolean) {
+    const a = activeRef.current
+    const t = text.trim()
+    if (!a || !t) return
+    if (t !== n.content.trim()) {
+      const { error } = await supabase.from('notes').update({ content: t }).eq('id', n.id)
+      if (error) { setError(sessionGone(error) ? GONE_MESSAGE : error.message); return }
+    }
+    setEditingId(null)
+    if (ask) {
+      const list = notesRef.current
+      const at = list.findIndex(x => x.id === n.id)
+      const old: string[] = []
+      for (let j = at + 1; j < list.length && list[j].kind === 'ai'; j++) old.push(list[j].id)
+      if (old.length) await supabase.from('notes').delete().in('id', old)
+    }
+    await loadNotes(a.id)
+    if (ask) await askNova()
+  }
   const renderFeed = (): ReactNode => !active ? null : (
     <>
       {notes.length === 0 && !interim && <div className="empty">{emptyHint}</div>}
@@ -1041,12 +1077,20 @@ function App() {
           {n.id === latestAi?.id && n.id !== typingId && quickRow}
         </div>
       ) : n.kind === 'screen' ? (
-        <div className="bubble screen" key={n.id}>
-          {parseFileNote(n.content) ? <FileCard content={n.content} /> : <><div className="meta">◫ On screen</div>{renderAi(n.content)}</>}
+        <div className={`bubble screen ${parseFileNote(n.content) ? 'file-only' : ''}`} key={n.id}>
+          {renderFileNote(n) ?? <><div className="meta">◫ On screen</div>{renderAi(n.content)}</>}
+        </div>
+      ) : parseImageNote(n.content) ? (
+        <div className="bubble note file-only" key={n.id}>
+          <FileBubble id={String(n.id)} name={parseImageNote(n.content)!.name} info="Image" image savedText="" loadFullText={noText} />
+        </div>
+      ) : editingId === n.id ? (
+        <div className="bubble note editing" key={n.id}>
+          <NoteEditor initial={n.content} canAsk={notes.slice(notes.indexOf(n) + 1).every(x => x.kind === 'ai')} onSave={(t, ask) => void saveEdit(n, t, ask)} onCancel={() => setEditingId(null)} />
         </div>
       ) : (
         <div className={`bubble ${n.kind}`} key={n.id}>
-          <div className="meta">{n.kind === 'transcript' ? 'Heard' : 'Your note'}</div>{n.content}
+          <div className="meta">{n.kind === 'transcript' ? 'Heard' : 'Your note'}{n.kind === 'note' && <button className="copy" onClick={() => setEditingId(n.id)}>Edit</button>}</div>{n.content}
         </div>
       ))}
       {interim && <div className="bubble transcript live"><div className="meta">Listening…</div>{interim}</div>}
@@ -1290,7 +1334,7 @@ function App() {
               onToggleCapture={capturing ? stopCapture : startCapture}
               onReadNow={() => readShared(false)}
               onToggleWatch={() => setWatching(!watching)}
-              attachments={attachments.map(x => ({ id: x.id, name: x.file.name, size: x.file.size, image: Boolean(x.preview), preview: x.preview }))}
+              attachments={attachments.map(x => ({ id: x.id, name: x.file.name, size: x.file.size, image: x.kind === 'image', preview: x.preview, status: x.status }))}
               onRemoveAttachment={removeAttachment}
               onFile={addAttachment}
               onSend={sendAll}

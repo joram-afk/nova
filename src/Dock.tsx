@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { LoadButton } from './Spinner'
+import { formatBytes } from './lib/files'
 import './dock.css'
 
-interface Attachment { id: string; name: string; size: number; image: boolean; preview?: string }
+interface Attachment { id: string; name: string; size: number; image: boolean; preview?: string; status: 'loading' | 'ready' }
 
 interface Props {
   mode: 'Meeting' | 'Interview'
@@ -33,8 +34,6 @@ interface Props {
   onSend: () => unknown
 }
 
-const formatSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
-
 // Plain one-colour icons (they take the text colour of the button they sit in).
 const svgProps = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
 const PlusIcon = () => <svg {...svgProps}><path d="M12 5v14M5 12h14" /></svg>
@@ -46,6 +45,7 @@ const ArrowUpIcon = () => <svg {...svgProps}><path d="M12 19V5M5 12l7-7 7 7" /><
 // text on top; below it + (screenshot, share screen, meeting audio), Auto, and the mic and send buttons on the right.
 export default function Dock(p: Props) {
   const [plusOpen, setPlusOpen] = useState(false)
+  const [broken, setBroken] = useState<Record<string, boolean>>({}) // photos the browser could not draw
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // The text box grows with what you type (up to about five lines) and shrinks back after sending.
   useEffect(() => {
@@ -89,13 +89,18 @@ export default function Dock(p: Props) {
       <div className="chatbox">
         {p.attachments.length > 0 && (
           <div className="attach-row">
-            {p.attachments.map(a => (
-              <div className={`attach-chip ${a.image && a.preview ? 'img' : ''}`} key={a.id}>
-                {a.image && a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attach-ico">▤</span>}
-                {!(a.image && a.preview) && <span className="attach-name"><span>{a.name}</span><small>{formatSize(a.size)}</small></span>}
-                <button aria-label={`Remove ${a.name}`} onClick={() => p.onRemoveAttachment(a.id)}>✕</button>
-              </div>
-            ))}
+            {p.attachments.map(a => {
+              const square = a.image && !broken[a.id] // photos are small squares; if a photo cannot be drawn it becomes a named chip
+              return (
+                <div className={`attach-chip ${square ? 'img' : ''} ${a.status}`} key={a.id}>
+                  {a.status === 'loading' ? <span className="attach-spin" aria-label="Opening the file" />
+                    : square && a.preview ? <img src={a.preview} alt={a.name} onError={() => setBroken(b => ({ ...b, [a.id]: true }))} />
+                    : <span className="attach-ico">▤</span>}
+                  {!square && <span className="attach-name"><span>{a.name}</span><small>{a.status === 'loading' ? 'Opening…' : formatBytes(a.size)}</small></span>}
+                  <button aria-label={`Remove ${a.name}`} onClick={() => p.onRemoveAttachment(a.id)}>✕</button>
+                </div>
+              )
+            })}
           </div>
         )}
         <textarea
@@ -117,11 +122,11 @@ export default function Dock(p: Props) {
                 <div className="plus-menu" role="menu">
                   <label className="plus-item" role="menuitem">
                     <span className="ico">▣</span>Photo or screenshot
-                    <input type="file" hidden accept="image/*" onChange={e => { const f = e.target.files?.[0]; setPlusOpen(false); if (f) p.onFile(f); e.target.value = '' }} />
+                    <input type="file" hidden multiple accept="image/*" onChange={e => { const fs = Array.from(e.target.files ?? []); setPlusOpen(false); fs.forEach(f => p.onFile(f)); e.target.value = '' }} />
                   </label>
                   <label className="plus-item" role="menuitem">
                     <span className="ico">▤</span>Document or file
-                    <input type="file" hidden onChange={e => { const f = e.target.files?.[0]; setPlusOpen(false); if (f) p.onFile(f); e.target.value = '' }} />
+                    <input type="file" hidden multiple onChange={e => { const fs = Array.from(e.target.files ?? []); setPlusOpen(false); fs.forEach(f => p.onFile(f)); e.target.value = '' }} />
                   </label>
                   {p.canShare && (
                     <button className="plus-item" role="menuitem" onClick={() => { setPlusOpen(false); void p.onToggleShare() }}>
@@ -151,7 +156,7 @@ export default function Dock(p: Props) {
               {p.listening ? <StopIcon /> : <MicIcon />}
             </button>
           ) : <small className="muted">Voice needs Chrome or Edge</small>}
-          <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={!p.noteText.trim() && !p.hasNotes && p.attachments.length === 0} onClick={p.onSend}>
+          <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={(!p.noteText.trim() && !p.hasNotes && p.attachments.length === 0) || p.attachments.some(a => a.status === 'loading')} onClick={p.onSend}>
             {p.aiBusy ? null : <ArrowUpIcon />}
           </LoadButton>
         </div>

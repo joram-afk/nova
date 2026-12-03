@@ -16,3 +16,47 @@
 .attach-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attach-name small { color: #8e93a4; font-size: 11px; }
 .attach-chip button { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; background: rgba(11, 13, 18, .85); border: 0; border-radius: 50%; color: #f5f5f7; font-size: 12px; cursor: pointer; }
+
+/* ---- file chips: opening state ---- */
+.attach-chip.loading { opacity: .85; }
+.attach-chip.img.loading { display: grid; place-items: center; }
+.attach-spin { flex: none; width: 20px; height: 20px; border: 2.5px solid #3a3358; border-top-color: #a991ff; border-radius: 50%; animation: attach-spin .8s linear infinite; }
+@keyframes attach-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .attach-spin { animation-duration: 2.4s; } }
+
+/* ---- a file or photo in the chat: only the file, tap to open ---- */
+.bubble.file-only { padding: 6px; background: transparent; border: 0; box-shadow: none; }
+.file-bubble { display: flex; align-items: center; gap: 12px; width: min(100%, 340px); padding: 12px 14px; background: #10131a; border: 1px solid #2a2f3b; border-radius: 14px; color: #f5f5f7; text-align: left; font: inherit; cursor: pointer; }
+.file-bubble:active { background: #161a24; }
+.file-ico { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #1d1936; color: #a991ff; font-size: 20px; }
+.file-name { display: grid; min-width: 0; gap: 2px; }
+.file-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
+.file-name small { color: #8e93a4; font-size: 12px; }
+.file-bubble.photo { width: auto; max-width: 70%; padding: 0; overflow: hidden; border-radius: 16px; }
+.file-bubble.photo img { display: block; max-width: 100%; max-height: 260px; object-fit: cover; }
+
+/* ---- the viewer that opens when a file is tapped ---- */
+.viewer { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: #0b0d12; }
+.viewer-bar { display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px; background: #10131a; border-bottom: 1px solid #222630; }
+.viewer-x { flex: none; width: 38px; height: 38px; padding: 0; background: transparent; border: 0; border-radius: 50%; color: #f5f5f7; font-size: 22px; cursor: pointer; }
+.viewer-title { display: grid; flex: 1; min-width: 0; }
+.viewer-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f5f5f7; font-weight: 600; font-size: 15px; }
+.viewer-title small { color: #8e93a4; font-size: 12px; }
+.viewer-open { flex: none; padding: 8px 12px; background: #2a2150; border: 1px solid #a58aff; border-radius: 999px; color: #e6defc; font: inherit; font-size: 13px; cursor: pointer; }
+.viewer-body { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.viewer-note { margin: 16px; color: #8e93a4; font-size: 13px; line-height: 1.5; }
+.viewer-text { margin: 0; padding: 14px; color: #d7d9e2; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.viewer-img { display: block; max-width: 100%; margin: 0 auto; touch-action: pinch-zoom pan-x pan-y; }
+.pdf-pages { display: grid; gap: 8px; padding: 8px; }
+.pdf-page { position: relative; background: #1a1d26; border-radius: 4px; overflow: hidden; }
+.pdf-page canvas { display: block; width: 100%; height: auto; background: #fff; }
+.pdf-page:not(.drawn) canvas { display: none; }
+.pdf-no { position: absolute; right: 8px; bottom: 6px; padding: 1px 7px; background: rgba(11, 13, 18, .75); border-radius: 999px; color: #c9cbd6; font-size: 11px; }
+
+/* ---- editing a message you sent ---- */
+.bubble.editing { padding: 10px; }
+.note-edit textarea { display: block; width: 100%; min-height: 56px; max-height: 50vh; box-sizing: border-box; padding: 10px 12px; background: #0b0d12; border: 1px solid #a58aff; border-radius: 12px; color: #f5f5f7; font: inherit; font-size: 15px; line-height: 1.45; resize: none; }
+.note-edit-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.note-edit-row button { padding: 8px 14px; background: #161a24; border: 1px solid #2a2f3b; border-radius: 999px; color: #e6e7ee; font: inherit; font-size: 13px; cursor: pointer; }
+.note-edit-row button.primary { background: #a991ff; border-color: #a991ff; color: #171321; font-weight: 600; }
+.note-edit-row button:disabled { opacity: .45; cursor: default; }
