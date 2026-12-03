@@ -22,6 +22,9 @@ import { DB_NOTE_CHARS, extractFileText, FULL_PASS_CHARS, fileKind, fileNote, fi
 import type { FileKind } from './lib/files'
 import { fileStore } from './lib/filestore'
 import { FileBubble, NoteEditor } from './Files'
+import { SnipOverlay } from './Snip'
+import { afterRead, captureProfile, decideWatch, detailScore, DETAIL_H, DETAIL_W, grayOf, newWatch, SAME_SCREEN, textSimilarity, THUMB_H, THUMB_W, WATCH } from './lib/screen'
+import type { Profile as CaptureProfile, WatchState } from './lib/screen'
 import { pickExcerpts, sampleEvenly, splitForSections } from './lib/docsearch'
 import { createDocStore } from './lib/docstore'
 import { nextToasts, toastMs } from './lib/toast'
@@ -35,6 +38,7 @@ import type { Lang, QuickKey } from './lib/prep'
 type Mode = 'Meeting' | 'Interview'
 type View = 'dashboard' | 'sessions' | 'profile' | 'settings'
 interface Row { id: string; title: string; mode: Mode; created_at: string }
+type ReadResult = 'new' | 'same' | 'failed' | 'skipped'
 interface Attached { id: string; file: File; kind: FileKind; status: 'loading' | 'ready'; preview?: string; text?: string; jpeg?: string }
 interface Note { id: string; content: string; kind: 'note' | 'transcript' | 'ai' | 'screen'; created_at: string }
 
@@ -138,6 +142,9 @@ function App() {
   const [importBusy, setImportBusy] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [watching, setWatching] = useState(false)
+  const [shareLabel, setShareLabel] = useState('') // what is being shared, e.g. the window's title
+  const [shareWhole, setShareWhole] = useState(false) // the whole screen is shared, so NOVA could read its own window
+  const [snip, setSnip] = useState<{ url: string; width: number; height: number } | null>(null)
   const [readBusy, setReadBusy] = useState(false)
   const [readLabel, setReadLabel] = useState('NOVA is reading the image')
   const [recovery, setRecovery] = useState(false)
@@ -149,7 +156,8 @@ function App() {
   const wakeRef = useRef<any>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const lastSigRef = useRef<number[] | null>(null)
+  const watchRef = useRef<WatchState>(newWatch()) // what the screen watcher remembers between looks
+  const snipCanvasRef = useRef<HTMLCanvasElement | null>(null) // the frozen screen while a region is being chosen
   const readBusyRef = useRef(false)
   const recRef = useRef<any>(null)
   const wantRef = useRef(false)
@@ -228,7 +236,8 @@ function App() {
   }, [])
   useEffect(() => {
     if (!sharing || !watching) return
-    const id = setInterval(() => void readShared(true), 20000)
+    watchRef.current = newWatch()
+    const id = setInterval(() => void watchTick(), WATCH.tickMs)
     return () => clearInterval(id)
   }, [sharing, watching])
   useEffect(() => { notesRef.current = notes }, [notes])
@@ -570,50 +579,117 @@ function App() {
     try { wakeRef.current?.release() } catch { /* ignore */ }
     wakeRef.current = null
   }
-  async function startShare() {
+  // Asks the browser (or the Windows app) which screen or window to share.
+  // Two calm frames a second are asked for: the screen is only looked at every second or so, so a full-speed video wastes power.
+  // The window tab is suggested first, and NOVA's own tab is left out, so it does not end up reading itself.
+  async function openShareStream(): Promise<MediaStream | null> {
+    const asked = { video: { frameRate: { ideal: 2, max: 5 }, displaySurface: 'window' }, audio: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' } as MediaStreamConstraints
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
-      const v = document.createElement('video')
-      v.muted = true; v.srcObject = stream
-      await v.play()
-      streamRef.current = stream; videoRef.current = v
-      stream.getVideoTracks()[0].addEventListener('ended', stopShare)
-      setSharing(true)
-    } catch { setError('Screen sharing was cancelled or is not available in this browser.') }
+      try { return await navigator.mediaDevices.getDisplayMedia(asked) }
+      catch (e) {
+        if (e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'AbortError')) throw e
+        return await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }) // a browser that dislikes the hints
+      }
+    } catch { setError('Screen sharing was cancelled or is not available in this browser.'); return null }
+  }
+  async function useShareStream(stream: MediaStream) {
+    const v = document.createElement('video')
+    v.muted = true; v.srcObject = stream
+    await v.play()
+    const track = stream.getVideoTracks()[0]
+    streamRef.current = stream; videoRef.current = v
+    watchRef.current = newWatch()
+    track.addEventListener('ended', () => {
+      if (streamRef.current !== stream) return // an older share that was replaced
+      stopShare(); setNotice('The shared window was closed, so NOVA stopped watching it.'); setTimeout(() => setNotice(''), 7000)
+    })
+    const label = (track.label || '').replace(/^(screen|window):\d+:\d+$/i, '').trim()
+    const surface = (track.getSettings() as { displaySurface?: string }).displaySurface
+    setShareLabel(label)
+    setShareWhole(surface === 'monitor' || (!surface && /^(entire )?screen\b/i.test(label))) // the Windows app does not always report the surface
+    setSharing(true)
+  }
+  async function startShare() {
+    const stream = await openShareStream()
+    if (stream) await useShareStream(stream)
+  }
+  // Moves to another window without stopping first. If the picker is cancelled, the current share carries on.
+  async function switchShare() {
+    const stream = await openShareStream()
+    if (!stream) return
+    const old = streamRef.current
+    await useShareStream(stream)
+    old?.getTracks().forEach(t => t.stop())
   }
   function stopShare() {
     streamRef.current?.getTracks().forEach(t => t.stop())
-    streamRef.current = null; videoRef.current = null; lastSigRef.current = null
-    setSharing(false); setWatching(false)
+    streamRef.current = null; videoRef.current = null
+    setSharing(false); setWatching(false); setShareLabel(''); setShareWhole(false)
   }
-  function toJpeg(src: CanvasImageSource, w: number, h: number): string {
-    const k = Math.min(1, 1280 / w)
+  // The picture sent to the AI. A bigger, sharper one costs the AI more to read, so the size comes from a Profile.
+  function toJpeg(src: CanvasImageSource, w: number, h: number, p: CaptureProfile = { maxW: 1280, quality: 0.7 }): string {
+    const k = Math.min(1, p.maxW / w)
     const c = document.createElement('canvas')
     c.width = Math.round(w * k); c.height = Math.round(h * k)
     c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height)
-    return c.toDataURL('image/jpeg', 0.7).split(',')[1]
+    return c.toDataURL('image/jpeg', p.quality).split(',')[1]
   }
-  function signature(src: CanvasImageSource): number[] {
-    const c = document.createElement('canvas'); c.width = 32; c.height = 18
-    const x = c.getContext('2d')!; x.drawImage(src, 0, 0, 32, 18)
-    const d = x.getImageData(0, 0, 32, 18).data
-    const out: number[] = []
-    for (let i = 0; i < d.length; i += 4) out.push((d[i] + d[i + 1] + d[i + 2]) / 3)
-    return out
+  // A small grey copy of what is on screen. Used to see what changed, and how much fine detail there is.
+  function greyLook(src: CanvasImageSource, w: number, h: number): Uint8Array {
+    const c = document.createElement('canvas'); c.width = w; c.height = h
+    const x = c.getContext('2d', { willReadFrequently: true })!
+    x.drawImage(src, 0, 0, w, h)
+    return grayOf(x.getImageData(0, 0, w, h).data)
   }
-  async function readShared(onlyIfChanged: boolean) {
+  function jpegFile(b64: string, name: string): File {
+    const bin = atob(b64), bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    return new File([bytes], `${name}.jpg`, { type: 'image/jpeg' })
+  }
+  // manual = you asked (Read now, the shortcut): sharper picture, and NOVA answers it. Otherwise it is automatic watching:
+  // the picture is read quietly and only saved if something new is on screen.
+  async function readShared(manual: boolean): Promise<ReadResult> {
     const v = videoRef.current
-    if (!v || !v.videoWidth) return
-    if (onlyIfChanged) {
-      const sig = signature(v), prev = lastSigRef.current
-      lastSigRef.current = sig
-      if (prev) {
-        let diff = 0
-        for (let i = 0; i < sig.length; i++) diff += Math.abs(sig[i] - prev[i])
-        if (diff / sig.length < 10) return // screen did not change much
-      }
-    }
-    await readImage(toJpeg(v, v.videoWidth, v.videoHeight), !onlyIfChanged)
+    if (!v || !v.videoWidth) return 'skipped'
+    const p = captureProfile(detailScore(greyLook(v, DETAIL_W, DETAIL_H), DETAIL_W, DETAIL_H), manual)
+    const b64 = toJpeg(v, v.videoWidth, v.videoHeight, p)
+    if (manual) watchRef.current = { ...watchRef.current, baseline: greyLook(v, THUMB_W, THUMB_H), lastRead: Date.now() } // Watch need not read the same screen again
+    return readImage(b64, manual, manual ? jpegFile(b64, 'Screen') : undefined)
+  }
+  // One look at the screen every second or so. It asks the AI only when the screen has really changed and settled.
+  async function watchTick() {
+    const v = videoRef.current
+    if (!v || !v.videoWidth || readBusyRef.current || Date.now() < pauseRef.current) return
+    const now = Date.now()
+    const r = decideWatch(watchRef.current, greyLook(v, THUMB_W, THUMB_H), now)
+    watchRef.current = r.state
+    if (!r.read) return
+    const result = await readShared(false)
+    watchRef.current = result === 'skipped' ? { ...watchRef.current, baseline: null } : afterRead(watchRef.current, result === 'new')
+  }
+  // Region snip: the screen is frozen first (before NOVA's own window covers it), then you drag a box around what to read.
+  async function snipRegion() {
+    if (!streamRef.current) await startShare()
+    const v = videoRef.current
+    if (!v || !v.videoWidth) { setError('Share a screen or window first, then snip a region.'); return }
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight
+    c.getContext('2d')!.drawImage(v, 0, 0)
+    snipCanvasRef.current = c
+    setSnip({ url: c.toDataURL('image/jpeg', 0.9), width: c.width, height: c.height })
+    desktop?.focusMain?.() // Windows app: the screen is already frozen, so NOVA can come to the front to be drawn on
+  }
+  function cancelSnip() { setSnip(null); snipCanvasRef.current = null; desktop?.releaseMain?.() }
+  async function finishSnip(rect: { x: number; y: number; w: number; h: number } | null) {
+    const full = snipCanvasRef.current
+    setSnip(null); snipCanvasRef.current = null
+    desktop?.releaseMain?.() // back to the window you were using
+    desktop?.showOverlay?.() // and the floating panel shows the answer
+    if (!full) return
+    const r = rect ?? { x: 0, y: 0, w: full.width, h: full.height } // no box = the whole frozen screen
+    const crop = document.createElement('canvas'); crop.width = r.w; crop.height = r.h
+    crop.getContext('2d')!.drawImage(full, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h)
+    const b64 = toJpeg(crop, r.w, r.h, captureProfile(1, true, Boolean(rect)))
+    await readImage(b64, true, jpegFile(b64, rect ? 'Screen region' : 'Screen'))
   }
   // Picking a file or photo attaches it and opens it COMPLETELY right away: the whole file is read, a photo is decoded,
   // a document's text is extracted. The chip shows a spinner meanwhile. Pressing send then only has to send.
@@ -639,7 +715,7 @@ function App() {
       let jpeg: string | undefined
       if (kind === 'image') {
         preview = URL.createObjectURL(file)
-        try { const img = new Image(); img.src = preview; await img.decode(); jpeg = toJpeg(img, img.naturalWidth, img.naturalHeight) }
+        try { const img = new Image(); img.src = preview; await img.decode(); jpeg = toJpeg(img, img.naturalWidth, img.naturalHeight, captureProfile(detailScore(greyLook(img, DETAIL_W, DETAIL_H), DETAIL_W, DETAIL_H), true)) }
         catch { return drop('Could not open that image. If it is a HEIC photo, save it as a JPG first.') }
       } else if (kind !== 'audio') {
         text = (await extractFileText(file, extractPdfText)).trim()
@@ -760,9 +836,10 @@ function App() {
   }
   // answer = true: the user shared this image on purpose, so NOVA answers it directly (like a typed message).
   // answer = false: automatic screen watching, which only notes what is on screen as background.
-  async function readImage(b64: string, answer = false, original?: File) {
+  async function readImage(b64: string, answer = false, original?: File): Promise<ReadResult> {
     const a = activeRef.current
-    if (!a || readBusyRef.current) return
+    if (!a || readBusyRef.current) return 'skipped'
+    let result: ReadResult = 'failed'
     readBusyRef.current = true; setReadBusy(true); setReadLabel('NOVA is reading the image')
     try {
       const { data: s } = await supabase.auth.getSession()
@@ -790,12 +867,17 @@ function App() {
           if (original && first.data?.id) await fileStore.save(String(first.data.id), { blob: original, name: original.name, type: original.type })
           const { data: saved, error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'ai' }).select('id').single()
           if (error) { if (!sessionGone(error)) throw new Error(error.message) }
-          else { if (saved?.id) setTypingId(saved.id as string); if (activeRef.current?.id === a.id) await loadNotes(a.id) }
+          else { if (saved?.id) setTypingId(saved.id as string); if (activeRef.current?.id === a.id) await loadNotes(a.id); result = 'new' }
         }
       } else {
-        const { error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'screen' })
-        if (error) { if (!sessionGone(error)) throw new Error(error.message) }
-        else await loadNotes(a.id)
+        // watching: a screen that says the same as the last one is not saved again
+        const last = [...notesRef.current].reverse().find(n => n.kind === 'screen' && !parseFileNote(n.content))
+        if (last && textSimilarity(text, last.content) >= SAME_SCREEN) result = 'same'
+        else {
+          const { error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'screen' })
+          if (error) { if (!sessionGone(error)) throw new Error(error.message) }
+          else { await loadNotes(a.id); result = 'new' }
+        }
       }
     } catch (e) {
       const m = e instanceof Error ? e.message : 'Could not read the image'
@@ -803,6 +885,7 @@ function App() {
       setError(m)
     }
     readBusyRef.current = false; setReadBusy(false)
+    return result
   }
   // Meeting audio (Zoom, Meet, Teams...): capture the shared screen/tab sound, cut it into chunks,
   // skip silent chunks, and have the AI turn each chunk into text.
@@ -1125,7 +1208,8 @@ function App() {
     if (!activeRef.current) { flash('Open a session first.', 'bad'); return }
     if (a?.type === 'ask') void askNova()
     else if (a?.type === 'listen') { if (wantRef.current) stopListening(); else startListening() }
-    else if (a?.type === 'screen') void (async () => { if (!streamRef.current) await startShare(); await readShared(false) })()
+    else if (a?.type === 'screen') void (async () => { if (!streamRef.current) await startShare(); await readShared(true) })()
+    else if (a?.type === 'snip') void snipRegion()
     else if (a?.type === 'note') void noteAndAsk(String(a.text || ''))
   }
   useEffect(() => {
@@ -1179,6 +1263,7 @@ function App() {
             <div className="system-status"><span className="status-dot" />Synced</div>
           </header>
         )}
+        {snip && <SnipOverlay url={snip.url} width={snip.width} height={snip.height} onDone={r => void finishSnip(r)} onCancel={cancelSnip} />}
         <div className="nova-toasts" aria-live="polite">
           {toasts.map(t => (
             <div key={t.id} className={`nova-toast ${t.kind}`} role={t.kind === 'bad' ? 'alert' : 'status'}
@@ -1332,7 +1417,11 @@ function App() {
               onSummarize={askNova}
               onToggleShare={sharing ? stopShare : startShare}
               onToggleCapture={capturing ? stopCapture : startCapture}
-              onReadNow={() => readShared(false)}
+              onReadNow={() => readShared(true)}
+              onSnip={snipRegion}
+              onSwitchShare={switchShare}
+              shareLabel={shareLabel}
+              shareWhole={shareWhole}
               onToggleWatch={() => setWatching(!watching)}
               attachments={attachments.map(x => ({ id: x.id, name: x.file.name, size: x.file.size, image: x.kind === 'image', preview: x.preview, status: x.status }))}
               onRemoveAttachment={removeAttachment}
