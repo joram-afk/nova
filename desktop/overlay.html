@@ -37,6 +37,7 @@
     <button id="ask" title="Ctrl+Shift+A">Ask</button>
     <button id="listen" title="Ctrl+Shift+L">Mic</button>
     <button id="screen" title="Ctrl+Shift+S">Screen</button>
+    <button id="snip" title="Ctrl+Alt+R: drag a box around part of the shared screen">Snip</button>
   </div>
 </div>
 <script>
@@ -56,6 +57,7 @@
   $('ask').onclick = () => send('ask')
   $('listen').onclick = () => send('listen')
   $('screen').onclick = () => send('screen')
+  $('snip').onclick = () => send('snip')
   $('close').onclick = () => window.overlay.hide()
   $('note').addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !$('note').value.trim()) return

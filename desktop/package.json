@@ -16,7 +16,7 @@
   "build": {
     "appId": "app.nova.copilot",
     "productName": "NOVA Copilot",
-    "files": ["main.js", "logic.js", "preload.js", "overlay.html", "overlay-preload.js"],
+    "files": ["main.js", "logic.js", "preload.js", "overlay.html", "overlay-preload.js", "picker.html", "picker-preload.js"],
     "win": { "target": "nsis" },
     "nsis": { "oneClick": true, "perMachine": false }
   }

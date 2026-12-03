@@ -1,12 +1,14 @@
 const { app, BrowserWindow, ipcMain, globalShortcut, session, desktopCapturer, shell, screen } = require('electron')
 const fs = require('fs')
 const path = require('path')
-const { HOTKEYS, normalizeUrl, cleanOverlayState, cleanOverlayAction, isInternal } = require('./logic')
+const { HOTKEYS, normalizeUrl, cleanOverlayState, cleanOverlayAction, isInternal, orderSources, pickerEntry } = require('./logic')
 
 let mainWin = null
 let overlay = null
 let lastState = cleanOverlayState({})
 let appUrl = ''
+let picker = null // the open "choose what to share" window: { win, byId, finish }
+let backgroundBeforeSnip = false // NOVA's window was behind other windows when a snip began, so it goes back afterwards
 
 // The web app address: NOVA_URL env var, else config.json in the app's data folder, else the default.
 function loadUrl() {
@@ -76,14 +78,67 @@ function setupMedia() {
   ses.setPermissionRequestHandler((wc, permission, cb) => {
     cb(['media', 'display-capture'].includes(permission) && isInternal(wc.getURL(), appUrl))
   })
-  // Screen + system sound without the browser's picker: share the main screen and capture what Windows is playing.
+  // Meeting audio asks for the whole screen plus what Windows is playing: no picker, as before.
+  // Sharing the screen to be read opens NOVA's own picker, so one window can be chosen instead of the whole screen.
   ses.setDisplayMediaRequestHandler(async (request, cb) => {
     try {
-      const sources = await desktopCapturer.getSources({ types: ['screen'] })
-      if (!sources.length) { cb({}); return }
-      cb(request && request.audioRequested ? { video: sources[0], audio: 'loopback' } : { video: sources[0] })
+      if (request && request.audioRequested) {
+        const sources = await desktopCapturer.getSources({ types: ['screen'] })
+        if (!sources.length) { cb({}); return }
+        cb({ video: sources[0], audio: 'loopback' })
+        return
+      }
+      const chosen = await chooseSource()
+      cb(chosen ? { video: chosen } : {}) // cancelled: the web app is told, and carries on as it was
     } catch { cb({}) }
   }, { useSystemPicker: false })
+}
+
+function pictureOf(img, type) {
+  try {
+    if (!img || (img.isEmpty && img.isEmpty())) return ''
+    return type === 'png' ? img.toDataURL() : 'data:image/jpeg;base64,' + img.toJPEG(70).toString('base64')
+  } catch { return '' }
+}
+
+// Opens the picker with every window and screen (except NOVA's own) and waits for a choice. Resolves with the source, or null.
+async function chooseSource() {
+  if (picker) picker.finish(null)
+  const own = [mainWin, overlay].filter(w => w && !w.isDestroyed() && typeof w.getMediaSourceId === 'function').map(w => w.getMediaSourceId())
+  const raw = await desktopCapturer.getSources({ types: ['window', 'screen'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true })
+  const ordered = orderSources(raw, own)
+  if (!ordered.length) return null
+  return new Promise(resolve => {
+    const win = new BrowserWindow({
+      width: 780, height: 580, minWidth: 520, minHeight: 420, title: 'Choose what to share', show: false, alwaysOnTop: true,
+      autoHideMenuBar: true, minimizable: false, maximizable: false, backgroundColor: '#0b0f1a',
+      webPreferences: { preload: path.join(__dirname, 'picker-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    })
+    const byId = new Map(ordered.map(s => [String(s.id), s]))
+    let done = false
+    const finish = source => {
+      if (done) return
+      done = true
+      if (picker && picker.win === win) picker = null
+      if (!win.isDestroyed()) win.close()
+      resolve(source)
+    }
+    picker = { win, byId, finish }
+    win.setMenuBarVisibility(false)
+    win.on('closed', () => finish(null))
+    win.webContents.on('did-finish-load', () => win.webContents.send('picker:sources', ordered.map(s => pickerEntry(s, pictureOf(s.thumbnail), pictureOf(s.appIcon, 'png')))))
+    win.once('ready-to-show', () => win.show())
+    win.loadFile(path.join(__dirname, 'picker.html'))
+  })
+}
+
+// Brings NOVA's window to the front (a hotkey press allows this), so the frozen screen can be drawn on.
+function bringMainForward() {
+  if (!mainWin || mainWin.isDestroyed()) return
+  backgroundBeforeSnip = mainWin.isMinimized() || !mainWin.isFocused()
+  if (mainWin.isMinimized()) mainWin.restore()
+  mainWin.show()
+  mainWin.setAlwaysOnTop(true); mainWin.focus(); mainWin.setAlwaysOnTop(false)
 }
 
 function setupIpc() {
@@ -99,6 +154,22 @@ function setupIpc() {
   })
   ipcMain.on('overlay:ignore', (e, v) => {
     if (overlay && !overlay.isDestroyed() && e.sender === overlay.webContents) overlay.setIgnoreMouseEvents(Boolean(v), { forward: true })
+  })
+  ipcMain.on('picker:choose', (e, id) => {
+    if (!picker || e.sender !== picker.win.webContents) return
+    picker.finish(picker.byId.get(String(id)) || null)
+  })
+  ipcMain.on('picker:cancel', e => { if (picker && e.sender === picker.win.webContents) picker.finish(null) })
+  ipcMain.on('app:focus', e => { if (mainWin && e.sender === mainWin.webContents) bringMainForward() })
+  ipcMain.on('app:release', e => {
+    if (!mainWin || e.sender !== mainWin.webContents || !backgroundBeforeSnip) return
+    backgroundBeforeSnip = false
+    mainWin.minimize() // back to the window you were using
+  })
+  ipcMain.on('app:show-overlay', e => {
+    if (!mainWin || e.sender !== mainWin.webContents) return
+    if (!overlay || overlay.isDestroyed()) createOverlay()
+    if (!overlay.isVisible()) { overlay.showInactive(); overlay.webContents.send('overlay:state', lastState) }
   })
   ipcMain.on('overlay:hide', e => { if (overlay && !overlay.isDestroyed() && e.sender === overlay.webContents) overlay.hide() })
 }

@@ -5,7 +5,8 @@ const HOTKEYS = [
   { accelerator: 'CommandOrControl+Shift+Space', action: 'toggle-overlay' },
   { accelerator: 'CommandOrControl+Shift+A', action: 'ask' },
   { accelerator: 'CommandOrControl+Shift+S', action: 'screen' },
-  { accelerator: 'CommandOrControl+Shift+L', action: 'listen' }
+  { accelerator: 'CommandOrControl+Shift+L', action: 'listen' },
+  { accelerator: 'CommandOrControl+Alt+R', action: 'snip' } // drag a box around part of the shared screen
 ]
 
 // Accept "nova-copilot.vercel.app" or a full address. Only http(s) is allowed.
@@ -35,7 +36,7 @@ function cleanOverlayState(s) {
 }
 
 // Only these actions may travel from the overlay to the web app.
-const OVERLAY_ACTIONS = new Set(['ask', 'screen', 'listen', 'note'])
+const OVERLAY_ACTIONS = new Set(['ask', 'screen', 'listen', 'note', 'snip'])
 function cleanOverlayAction(a) {
   if (!a || typeof a !== 'object' || !OVERLAY_ACTIONS.has(a.type)) return null
   return a.type === 'note' ? { type: 'note', text: String(a.text || '').trim().slice(0, 2000) } : { type: a.type }
@@ -46,4 +47,20 @@ function isInternal(target, appUrl) {
   try { return new URL(target).origin === new URL(appUrl).origin } catch { return false }
 }
 
-module.exports = { DEFAULT_URL, HOTKEYS, normalizeUrl, cleanOverlayState, cleanOverlayAction, isInternal }
+// The list shown when choosing what to share: windows first (by name), then whole screens.
+// NOVA's own windows are left out so it never reads itself, and so are windows with no title (hidden helper windows).
+function orderSources(list, ownIds = []) {
+  const own = new Set(ownIds)
+  const clean = (Array.isArray(list) ? list : []).filter(s => s && typeof s.id === 'string' && !own.has(s.id))
+  const windows = clean.filter(s => s.id.startsWith('window:') && String(s.name || '').trim())
+  const screens = clean.filter(s => s.id.startsWith('screen:'))
+  windows.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }))
+  return [...windows, ...screens].slice(0, 60)
+}
+
+// What the picker window is told about one source. Pictures are passed in already turned into data addresses.
+function pickerEntry(s, thumb, icon) {
+  return { id: String(s.id), kind: String(s.id).startsWith('screen:') ? 'screen' : 'window', name: String(s.name || '').trim().slice(0, 120), thumb: thumb || '', icon: icon || '' }
+}
+
+module.exports = { DEFAULT_URL, HOTKEYS, normalizeUrl, cleanOverlayState, cleanOverlayAction, isInternal, orderSources, pickerEntry }
