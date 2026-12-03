@@ -29,6 +29,10 @@ interface Props {
   onToggleShare: () => unknown
   onToggleCapture: () => unknown
   onReadNow: () => unknown
+  onSnip?: () => unknown // drag a box around what to read
+  onSwitchShare?: () => unknown // share a different window
+  shareLabel?: string // what is being shared
+  shareWhole?: boolean // the whole screen is shared
   onToggleWatch: () => void
   onFile: (f: File) => void
   onSend: () => unknown
@@ -74,11 +78,14 @@ export default function Dock(p: Props) {
             </div>
           )}
           {p.sharing && (
-            <div className="strip">
-              <span>◫ Sharing screen · only read text is saved</span>
+            <div className="strip share">
+              <span className="share-title">◫ {p.shareLabel ? `Sharing ${p.shareLabel}` : 'Sharing screen'} · only read text is saved</span>
+              {p.shareWhole && <span className="share-hint">The whole screen is shared, so NOVA may read its own window. Switching to one window works better.</span>}
               <div className="strip-actions">
+                {p.onSnip && <button className="mini" onClick={() => void p.onSnip?.()}>Snip</button>}
                 <LoadButton className="mini" loading={p.readBusy} onClick={p.onReadNow}>Read now</LoadButton>
                 <button className={`mini ${p.watching ? 'on' : ''}`} onClick={p.onToggleWatch}>Watch {p.watching ? 'on' : 'off'}</button>
+                {p.onSwitchShare && <button className="mini" onClick={() => void p.onSwitchShare?.()}>Switch</button>}
                 <button className="mini" onClick={p.onToggleShare}>Stop</button>
               </div>
             </div>

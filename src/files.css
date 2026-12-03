@@ -60,3 +60,20 @@
 .note-edit-row button { padding: 8px 14px; background: #161a24; border: 1px solid #2a2f3b; border-radius: 999px; color: #e6e7ee; font: inherit; font-size: 13px; cursor: pointer; }
 .note-edit-row button.primary { background: #a991ff; border-color: #a991ff; color: #171321; font-weight: 600; }
 .note-edit-row button:disabled { opacity: .45; cursor: default; }
+
+/* ---- sharing a screen or window ---- */
+.strip.share { flex-wrap: wrap; row-gap: 6px; }
+.strip.share .share-title { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip.share .share-hint { flex-basis: 100%; color: #e9c46a; font-size: 12px; line-height: 1.4; }
+.strip.share .strip-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---- choosing a region of the frozen screen ---- */
+.snip { position: fixed; inset: 0; z-index: 95; display: flex; flex-direction: column; background: #07080c; }
+.snip-bar { padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 8px; color: #e6e7ee; font-size: 14px; text-align: center; }
+.snip-box { position: relative; flex: 1; min-height: 0; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.snip-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.snip-sel { position: absolute; border: 2px solid #a991ff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); pointer-events: none; }
+.snip-actions { display: flex; justify-content: center; gap: 8px; padding: 10px 14px calc(env(safe-area-inset-bottom, 0px) + 10px); }
+.snip-actions button { padding: 9px 16px; background: #161a24; border: 1px solid #2a2f3b; border-radius: 999px; color: #e6e7ee; font: inherit; font-size: 14px; cursor: pointer; }
+.snip-actions button.primary { background: #a991ff; border-color: #a991ff; color: #171321; font-weight: 600; }
+.snip-actions button:disabled { opacity: .45; cursor: default; }
