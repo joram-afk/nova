@@ -247,7 +247,7 @@ async function backupChat(job: BackupJob): Promise<{ text: string; via: string }
           method: 'POST',
           headers: { Authorization: `Bearer ${b.apiKey}`, 'content-type': 'application/json', ...(b.key === 'openrouter' ? { 'X-Title': 'NOVA Copilot' } : {}) },
           signal: AbortSignal.timeout(ms),
-          body: JSON.stringify({ model, max_tokens: job.tokens, temperature: 0.3, messages: [{ role: 'system', content: job.system }, { role: 'user', content: user }] })
+          body: JSON.stringify({ model, max_tokens: Math.min(job.tokens, 4096), temperature: 0.3, messages: [{ role: 'system', content: job.system }, { role: 'user', content: user }] })
         })
         console.log(`assist backup task=${job.task} provider=${b.key} model=${model} status=${r.status} ms=${Date.now() - t0}`)
         if (r.status === 429) { cool(b.key, r); break } // this provider is out for now: go to the next provider
@@ -296,13 +296,13 @@ interface TaskConfig {
 }
 
 const TASKS: Record<TaskName, TaskConfig> = {
-  assist: { system: (mode, style, ctx, today) => (PROMPTS[mode] || PROMPTS.Meeting) + MEMORY_RULE + MISHEARD + style + today + ctx, fastOnly: false, tokens: 2048, long: false, textChars: 90000 },
+  assist: { system: (mode, style, ctx, today) => (PROMPTS[mode] || PROMPTS.Meeting) + MEMORY_RULE + MISHEARD + style + today + ctx, fastOnly: false, tokens: 4096, long: false, textChars: 90000 },
   summary: { system: (_m, _s, ctx, today) => FULL_MEETING + MISHEARD + today + ctx, fastOnly: false, tokens: 4096, long: true, textChars: 150000 },
   transcribe: { system: (_m, _s, ctx, _t) => TRANSCRIBE + (ctx ? SPELLING_HINT + ctx.slice(0, 1500) : ''), fastOnly: true, tokens: 1200, long: true, textChars: 12000 },
   screen: { system: (_m, _s, _c, today) => SCREEN + today, fastOnly: false, tokens: 1500, long: true, textChars: 12000 },
   study: { system: () => '', fastOnly: false, tokens: 4096, long: true, json: true, textChars: 60000 },
-  file: { system: (_m, style, ctx, today) => CORE + FILE_ANSWER + MEMORY_RULE + style + today + ctx, fastOnly: false, tokens: 2048, long: true, textChars: 8000 },
-  image: { system: (_m, style, ctx, today) => CORE + IMAGE_ANSWER + MEMORY_RULE + style + today + ctx, fastOnly: false, tokens: 2048, long: true, textChars: 8000 },
+  file: { system: (_m, style, ctx, today) => CORE + FILE_ANSWER + MEMORY_RULE + style + today + ctx, fastOnly: false, tokens: 8192, long: true, textChars: 8000 },
+  image: { system: (_m, style, ctx, today) => CORE + IMAGE_ANSWER + MEMORY_RULE + style + today + ctx, fastOnly: false, tokens: 4096, long: true, textChars: 8000 },
   learn: { system: (_m, _s, ctx, _t) => LEARN + MISHEARD_LEARN + ctx, fastOnly: true, tokens: 500, long: false, json: true, textChars: 12000 }
 }
 
