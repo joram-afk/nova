@@ -66,7 +66,9 @@ describe('sampleEvenly', () => {
   it('covers the start, middle and end of a long text', () => {
     const text = 'A'.repeat(50000) + 'B'.repeat(50000) + 'C'.repeat(50000)
     const s = sampleEvenly(text, 6000, 6)
-    expect(s).toContain('A') && expect(s).toContain('B') && expect(s).toContain('C')
+    expect(s).toContain('A')
+    expect(s).toContain('B')
+    expect(s).toContain('C')
     expect(s.length).toBeLessThan(6200)
   })
   it('returns short text unchanged', () => { expect(sampleEvenly('short', 100)).toBe('short') })

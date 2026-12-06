@@ -2,7 +2,7 @@
 // Word, PowerPoint, Excel and OpenDocument files are zip archives of XML, so they are opened here
 // with the browser's built-in decompression. No extra libraries are needed.
 
-export type FileKind = 'image' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'odf' | 'html' | 'text' | 'audio' | 'video' | 'old-office' | 'unknown'
+export type FileKind = 'image' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'odf' | 'epub' | 'rtf' | 'html' | 'text' | 'audio' | 'video' | 'old-office' | 'unknown'
 
 // A file up to this size is kept whole inside the session. A longer file keeps a preview there, and its full text on this device.
 export const DB_NOTE_CHARS = 40000
@@ -20,7 +20,7 @@ const OLD_OFFICE = new Set(['doc', 'xls', 'ppt'])
 const ODF = new Set(['odt', 'ods', 'odp'])
 const HTML = new Set(['html', 'htm', 'xhtml'])
 const TEXT = new Set([
-  'txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'jsonl', 'xml', 'log', 'srt', 'vtt', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'env', 'rtf', 'tex', 'bib',
+  'txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'jsonl', 'xml', 'log', 'srt', 'vtt', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'env', 'tex', 'bib', 'rst', 'org',
   'py', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'swift', 'sql', 'sh', 'bat', 'ps1', 'css', 'scss', 'r', 'm', 'ipynb', 'ino'
 ])
 
@@ -33,6 +33,8 @@ export function fileKind(name: string, type = ''): FileKind {
   if (ext === 'pptx') return 'pptx'
   if (ext === 'xlsx' || ext === 'xlsm') return 'xlsx'
   if (ODF.has(ext)) return 'odf'
+  if (ext === 'epub') return 'epub'
+  if (ext === 'rtf' || t === 'application/rtf' || t === 'text/rtf') return 'rtf'
   if (OLD_OFFICE.has(ext)) return 'old-office'
   if (t.startsWith('audio/') || AUDIO.has(ext)) return 'audio'
   if ((t.startsWith('video/') || VIDEO.has(ext)) && ext !== 'webm') return 'video'
@@ -41,9 +43,13 @@ export function fileKind(name: string, type = ''): FileKind {
   return 'unknown'
 }
 
+// Old Word and PowerPoint files (.doc .ppt) are read as plain text: the words are kept, tables and layout may not be.
+export const approximateNote = (kind: FileKind, name: string): string =>
+  kind === 'old-office' && !/\.xls$/i.test(name) ? `${name} is an old Office file, so NOVA read its words only. For tables and layout, save it as .docx or .pptx.` : ''
+
 // What to tell the user when NOVA cannot open a kind of file. Empty means it can.
 export function unsupportedMessage(kind: FileKind, name: string): string {
-  if (kind === 'old-office') return `NOVA cannot open old Office files like ${name}. Save it as .docx, .xlsx, .pptx or PDF and try again.`
+  if (kind === 'old-office' && /\.xls$/i.test(name)) return `NOVA cannot read old Excel files like ${name} without losing the numbers. Save it as .xlsx or CSV and try again.`
   if (kind === 'video') return `NOVA cannot watch video files. Share the audio instead (a short audio clip works), or a screenshot of what you need help with.`
   return ''
 }
@@ -219,6 +225,108 @@ export function xlsxText(files: Map<string, string>, maxRows = Infinity): string
   return out.join('\n\n')
 }
 
+// E-book: the chapters in reading order (from the book's own table of contents), as plain text.
+export function epubText(files: Map<string, string>): string {
+  const container = files.get('META-INF/container.xml') ?? ''
+  const opfPath = /full-path="([^"]+)"/.exec(container)?.[1]
+  const opf = (opfPath && files.get(opfPath)) || [...files].find(([n]) => /\.opf$/i.test(n))?.[1] || ''
+  const dir = opfPath && opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : ''
+  const hrefs = new Map<string, string>()
+  for (const m of opf.matchAll(/<item\b[^>]*>/g)) { const id = /\bid="([^"]+)"/.exec(m[0])?.[1], href = /\bhref="([^"]+)"/.exec(m[0])?.[1]; if (id && href) hrefs.set(id, decodeURIComponent(href.split('#')[0])) }
+  const order: string[] = []
+  for (const m of opf.matchAll(/<itemref\b[^>]*\bidref="([^"]+)"/g)) { const h = hrefs.get(m[1]); if (h) order.push(dir + h) }
+  const pages = order.length ? order : [...files.keys()].filter(n => /\.x?html?$/i.test(n)).sort()
+  return pages.map(n => stripHtml(files.get(n) ?? '')).filter(t => t.trim()).join('\n\n')
+}
+
+// Rich Text Format: the words, without the formatting codes.
+export function rtfText(src: string): string {
+  if (!/^\s*\{\\rtf/i.test(src)) return src
+  const skip = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'header', 'footer', 'footnote', 'themedata', 'colorschememapping', 'latentstyles', 'datastore', 'xmlnstbl', 'listtable', 'listoverridetable', 'rsidtbl', 'generator', 'object', 'fldinst'])
+  let out = ''
+  let depth = 0
+  let skipDepth = -1
+  let uc = 1 // how many plain characters follow a \u code
+  let i = 0
+  const n = src.length
+  while (i < n) {
+    const c = src[i]
+    if (c === '{') { depth++; i++; if (src[i] === '\\' && src[i + 1] === '*') { if (skipDepth < 0) skipDepth = depth }; continue }
+    if (c === '}') { if (skipDepth === depth) skipDepth = -1; depth--; i++; continue }
+    if (c === '\\') {
+      const next = src[i + 1]
+      if (next === "'") { const h = src.slice(i + 2, i + 4); if (skipDepth < 0) out += String.fromCharCode(parseInt(h, 16)); i += 4; continue }
+      if (next === '\\' || next === '{' || next === '}') { if (skipDepth < 0) out += next; i += 2; continue }
+      if (next === '~') { if (skipDepth < 0) out += ' '; i += 2; continue }
+      const m = /^\\([a-zA-Z]+)(-?\d+)? ?/.exec(src.slice(i, i + 40))
+      if (!m) { i += 2; continue }
+      const word = m[1], arg = m[2]
+      i += m[0].length
+      if (skip.has(word) && skipDepth < 0) skipDepth = depth
+      if (skipDepth >= 0) continue
+      if (word === 'par' || word === 'line' || word === 'row') out += '\n'
+      else if (word === 'tab' || word === 'cell') out += '\t'
+      else if (word === 'emdash') out += '—'
+      else if (word === 'endash') out += '–'
+      else if (word === 'bullet') out += '•'
+      else if (word === 'lquote') out += '‘'
+      else if (word === 'rquote') out += '’'
+      else if (word === 'ldblquote') out += '“'
+      else if (word === 'rdblquote') out += '”'
+      else if (word === 'uc' && arg) uc = Number(arg)
+      else if (word === 'u' && arg) { let code = Number(arg); if (code < 0) code += 65536; out += String.fromCharCode(code); for (let k = 0; k < uc && i < n; k++) { if (src[i] === '\\' && src[i + 1] === "'") i += 4; else if (src[i] !== '\\' && src[i] !== '{' && src[i] !== '}') i++ } }
+      continue
+    }
+    if (skipDepth < 0 && c !== '\r' && c !== '\n') out += c
+    i++
+  }
+  return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+const CP1252: Record<number, string> = { 0x80: '€', 0x82: '‚', 0x83: 'ƒ', 0x84: '„', 0x85: '…', 0x86: '†', 0x87: '‡', 0x88: 'ˆ', 0x89: '‰', 0x8a: 'Š', 0x8b: '‹', 0x8c: 'Œ', 0x8e: 'Ž', 0x91: '‘', 0x92: '’', 0x93: '“', 0x94: '”', 0x95: '•', 0x96: '–', 0x97: '—', 0x98: '˜', 0x99: '™', 0x9a: 'š', 0x9b: '›', 0x9c: 'œ', 0x9e: 'ž', 0x9f: 'Ÿ' }
+
+// Old Word, Excel and PowerPoint files (.doc .xls .ppt) keep their words as plain runs of text inside the file.
+// This finds those runs, in the order they appear. The words are kept; tables, layout and pictures are not.
+export function legacyOfficeText(bytes: Uint8Array, name = 'doc'): string {
+  const ext = (name.split('.').pop() || '').toLowerCase()
+  const minRun = ext === 'xls' ? 3 : ext === 'ppt' ? 6 : 24
+  const isText = (b: number) => (b >= 0x20 && b <= 0x7e) || (b >= 0xa0 && b <= 0xfc) || b === 0x09 || b === 0x0a || b === 0x0d || b === 0x0b || b === 0x07 // 0xFD-0xFF are filler bytes, not letters
+  const runs: { at: number; text: string }[] = []
+  const ch = (b: number) => (b === 0x0d || b === 0x0b ? '\n' : b === 0x07 ? '\t' : b >= 0x80 && b < 0xa0 ? (CP1252[b] ?? '') : String.fromCharCode(b))
+  const keep = (at: number, text: string) => {
+    const t = text.replace(/[ \t]+\n/g, '\n').trim()
+    if (t.length < minRun) return
+    const letters = (t.match(/[A-Za-z0-9]/g) ?? []).length
+    if (letters / t.length < 0.5) return // symbols, codes and binary look-alikes
+    if (/^(Root Entry|PowerPoint Document|Current User|Pictures|Summary ?Information|DocumentSummaryInformation|Workbook|Book|WordDocument|[01]Table|CompObj|Normal(\.dotm?)?|Microsoft (Office )?(Word|Excel|PowerPoint)[\w .-]*|Times New Roman|Arial|Calibri|Cambria|Courier New|Symbol|Wingdings|Tahoma|Verdana|Sheet\d+|Default|Title|Subtitle|Body|Click to edit [\w ]+|Master [\w ]+)$/i.test(t)) return // names the file format keeps for itself
+    if (minRun >= 24 && t.split(/\s+/).length < 4) return // a lone font or style name
+    if (t.length < 120 && /([A-Za-z0-9\u00c0-\u00fc])\1\1/.test(t)) return // the bytes of a picture look like this: aaa bbb 333
+    runs.push({ at, text: t })
+  }
+  // 8-bit text
+  let start = -1, buf = ''
+  for (let i = 0; i <= bytes.length; i++) {
+    const b = i < bytes.length ? bytes[i] : 0
+    if (i < bytes.length && isText(b)) { if (start < 0) start = i; buf += ch(b) }
+    else { if (start >= 0) keep(start, buf); start = -1; buf = '' }
+  }
+  // two-byte text (a character, then a zero)
+  start = -1; buf = ''
+  for (let i = 0; i + 1 <= bytes.length; i += 1) {
+    if (i + 1 < bytes.length && bytes[i + 1] === 0 && isText(bytes[i])) {
+      if (start < 0) start = i
+      buf += ch(bytes[i]); i++
+    } else { if (start >= 0) keep(start, buf); start = -1; buf = '' }
+  }
+  if (start >= 0) keep(start, buf)
+  runs.sort((a, b) => a.at - b.at)
+  // the same words can appear twice (a copy kept for editing): keep the first
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const r of runs) { if (r.text.length > 60 && seen.has(r.text)) continue; seen.add(r.text); out.push(r.text) }
+  return out.join(ext === 'xls' ? '\n' : '\n\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
 // ---------- the one entry point ----------
 // `pdf` reads PDF files (it is passed in because it loads its own reader on demand).
 export async function extractFileText(file: File, pdf: (f: File) => Promise<string>): Promise<string> {
@@ -231,7 +339,10 @@ export async function extractFileText(file: File, pdf: (f: File) => Promise<stri
   }
   if (kind === 'xlsx') return xlsxText(await readZip(await file.arrayBuffer(), n => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || n === 'xl/styles.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n)))
   if (kind === 'odf') return odfText((await readZip(await file.arrayBuffer(), n => n === 'content.xml')).get('content.xml') ?? '')
+  if (kind === 'epub') return epubText(await readZip(await file.arrayBuffer(), n => /\.(x?html?|opf)$/i.test(n) || n === 'META-INF/container.xml'))
+  if (kind === 'old-office') return legacyOfficeText(new Uint8Array(await file.arrayBuffer()), file.name)
   const text = await file.text()
+  if (kind === 'rtf') return rtfText(text)
   if (kind === 'html') return stripHtml(text)
   if (kind === 'text') return text
   if (looksLikeText(text)) return text // an unknown type that is really text
@@ -255,6 +366,9 @@ export function fileTypeLabel(name: string, type = ''): string {
   if (k === 'docx') return 'Word'
   if (k === 'pptx') return 'PowerPoint'
   if (k === 'xlsx') return 'Excel'
+  if (k === 'epub') return 'E-book'
+  if (k === 'rtf') return 'Rich text'
+  if (k === 'old-office') return ext === 'xls' ? 'Excel (old)' : ext === 'ppt' ? 'PowerPoint (old)' : 'Word (old)'
   if (k === 'odf') return ext === 'ods' ? 'Spreadsheet' : ext === 'odp' ? 'Presentation' : 'Document'
   if (k === 'image') return 'Image'
   if (k === 'audio') return 'Audio'

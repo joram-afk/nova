@@ -7,7 +7,7 @@ export const LANGS: { code: Lang; label: string }[] = [
   { code: 'mixed', label: 'English + Kiswahili' }
 ]
 
-export const MAX_PREP = 6000
+export const MAX_PREP = 30000
 
 export type QuickKey = 'shorter' | 'example' | 'simple'
 export const QUICK: Record<QuickKey, { label: string; instruction: string }> = {
@@ -43,8 +43,9 @@ export interface ContextNote { kind: string; content: string }
 
 // Extra notes added to the end of the conversation sent to the AI. They are never saved.
 // They go last so the server cannot drop them when it keeps only the most recent notes.
-export function buildContext(opts: { prep: string; lang: Lang; quick: QuickKey | null }): ContextNote[] {
+export function buildContext(opts: { prep: string; lang: Lang; quick: QuickKey | null; skills?: ContextNote | null }): ContextNote[] {
   const out: ContextNote[] = []
+  if (opts.skills) out.push(opts.skills) // the user's Skills, picked for the latest question
   const prep = cleanPrep(opts.prep)
   if (prep) out.push({ kind: 'note', content: 'BACKGROUND FROM THE USER (CV, job description or notes). Use it to tailor your answers to them. Do not repeat it back unless asked:\n' + prep })
   const lang = languageInstruction(opts.lang)

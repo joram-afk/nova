@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { capText, decodeEntities, docxText, fileKind, fileNote, dateStyles, excelDate, fileTypeLabel, formatBytes, imageNote, looksLikeText, odfText, parseFileNote, parseImageNote, pptxText, readZip, stripHtml, unsupportedMessage, xlsxText } from './files'
+import { capText, decodeEntities, docxText, fileKind, fileNote, approximateNote, dateStyles, epubText, excelDate, legacyOfficeText, rtfText, fileTypeLabel, formatBytes, imageNote, looksLikeText, odfText, parseFileNote, parseImageNote, pptxText, readZip, stripHtml, unsupportedMessage, xlsxText } from './files'
 
 // A small zip builder for the tests: entries can be stored or deflated.
 async function deflate(data: Uint8Array): Promise<Uint8Array> {
@@ -45,7 +45,8 @@ describe('fileKind', () => {
     expect(fileKind('mystery.xyz')).toBe('unknown')
   })
   it('explains what it cannot open', () => {
-    expect(unsupportedMessage('old-office', 'a.doc')).toMatch(/Save it as/)
+    expect(unsupportedMessage('old-office', 'a.xls')).toMatch(/Save it as/) // numbers would be lost
+    expect(unsupportedMessage('old-office', 'a.doc')).toBe('') // read as plain text instead
     expect(unsupportedMessage('video', 'a.mp4')).toMatch(/audio/)
     expect(unsupportedMessage('docx', 'a.docx')).toBe('')
   })
@@ -192,5 +193,58 @@ describe('spreadsheet dates', () => {
       ['xl/worksheets/sheet1.xml', '<sheetData><row r="1"><c r="A1" s="1"><v>42736.099305555559</v></c><c r="B1" s="0"><v>42736.099305555559</v></c><c r="C1"><v>7</v></c></row></sheetData>']
     ])
     expect(xlsxText(files)).toBe('Sheet: Sheet 1\n2017-01-01 02:23:00\t42736.099305555559\t7')
+  })
+})
+
+const bytes = (...parts: (string | number[])[]) => Uint8Array.from(parts.flatMap(p => typeof p === 'string' ? [...p].map(c => c.charCodeAt(0)) : p))
+const utf16 = (s: string) => [...s].flatMap(c => [c.charCodeAt(0), 0])
+
+describe('old Word and PowerPoint files', () => {
+  const para = 'The bronze layer stores raw data exactly as it arrives.\rThe silver layer cleans it and the gold layer reports it.\r'
+  it('finds the words stored as plain text, with paragraph breaks', () => {
+    const file = bytes(new Array(300).fill(0xff), [0, 0, 1, 2], para, new Array(50).fill(0), 'Times New Roman', [0])
+    expect(legacyOfficeText(file, 'a.doc')).toBe('The bronze layer stores raw data exactly as it arrives.\nThe silver layer cleans it and the gold layer reports it.')
+  })
+  it('finds words stored two bytes to a letter', () => {
+    const file = bytes([1, 2, 3], utf16('Habari za asubuhi, karibu kwenye somo la leo.'), [0xff, 0xff])
+    expect(legacyOfficeText(file, 'a.doc')).toBe('Habari za asubuhi, karibu kwenye somo la leo.')
+  })
+  it('keeps text in the order it appears in the file', () => {
+    const file = bytes('First part of the file with several words in it. ', [0xff, 0, 0], utf16('Second part comes later and is stored differently here.'), [0, 0], 'Third part is plain again with enough words to keep.')
+    expect(legacyOfficeText(file, 'a.doc').split('\n\n').map(x => x.split(' ')[0])).toEqual(['First', 'Second', 'Third'])
+  })
+  it('ignores filler bytes, picture data and the names the format keeps for itself', () => {
+    expect(legacyOfficeText(bytes(new Array(500).fill(0xff)), 'a.doc')).toBe('')
+    const slide = bytes([0, 0], '«««888', [0, 0], 'Root Entry', [0, 0], 'PowerPoint Document', [0, 0], 'Bronze keeps raw data', [0, 0], 'ÝÝÝjjj', [0])
+    expect(legacyOfficeText(slide, 'deck.ppt')).toBe('Bronze keeps raw data')
+  })
+  it('does not drop a long text because it has dotted leaders', () => {
+    const toc = 'Contents ............ 1\rChapter one and the rest of the book follows here with many words ............ 5\r'
+    expect(legacyOfficeText(bytes([0, 0], toc), 'a.doc')).toContain('Chapter one')
+  })
+  it('says so when it can only read the words', () => {
+    expect(approximateNote('old-office', 'notes.doc')).toMatch(/words only/)
+    expect(approximateNote('old-office', 'data.xls')).toBe('')
+    expect(approximateNote('docx', 'a.docx')).toBe('')
+    expect(unsupportedMessage('old-office', 'data.xls')).toMatch(/xlsx or CSV/)
+    expect(unsupportedMessage('old-office', 'notes.doc')).toBe('')
+  })
+})
+
+describe('Rich Text and e-books', () => {
+  it('takes the words out of Rich Text', () => {
+    const rtf = String.raw`{\rtf1\ansi\deff0{\fonttbl{\f0 Times New Roman;}}{\colortbl;\red0\green0\blue0;}{\*\generator Writer;}\pard Hello \b world\b0  caf\'e9 \u8364? done\par Second line\tab tabbed \{braces\}\par}`
+    expect(rtfText(rtf)).toBe('Hello world café € done\nSecond line\ttabbed {braces}')
+    expect(rtfText('plain text, not rtf')).toBe('plain text, not rtf')
+  })
+  it('reads an e-book chapter by chapter in its own order', () => {
+    const files = new Map([
+      ['META-INF/container.xml', '<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>'],
+      ['OEBPS/content.opf', '<package><manifest><item id="a" href="one.xhtml"/><item id="b" href="two.xhtml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>'],
+      ['OEBPS/one.xhtml', '<html><body><p>Chapter one text</p></body></html>'],
+      ['OEBPS/two.xhtml', '<html><body><p>Chapter two text</p></body></html>']
+    ])
+    expect(epubText(files)).toBe('Chapter two text\n\nChapter one text')
+    expect(epubText(new Map([['b.xhtml', '<p>B</p>'], ['a.xhtml', '<p>A</p>']]))).toBe('A\n\nB')
   })
 })
