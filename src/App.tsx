@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Session as AuthSession } from '@supabase/supabase-js'
 import { supabase, configured } from './lib/supabase'
 import Auth from './Auth'
 import { SR, speechSupported } from './lib/speech'
 import { downsample, encodeWav, joinChunks, peakLevel } from './lib/audio'
-import Profile from './Profile'
-import SettingsPage from './Settings'
 import SessionList from './SessionList'
 import ResetPassword from './ResetPassword'
 import Dock from './Dock'
@@ -22,7 +20,6 @@ import { DB_NOTE_CHARS, extractFileText, FULL_PASS_CHARS, fileKind, fileNote, fi
 import type { FileKind } from './lib/files'
 import { fileStore } from './lib/filestore'
 import { FileBubble, NoteEditor } from './Files'
-import { SnipOverlay } from './Snip'
 import { afterRead, captureProfile, decideWatch, detailScore, DETAIL_H, DETAIL_W, grayOf, newWatch, SAME_SCREEN, textSimilarity, THUMB_H, THUMB_W, WATCH } from './lib/screen'
 import type { Profile as CaptureProfile, WatchState } from './lib/screen'
 import { pickExcerpts, sampleEvenly, splitForSections } from './lib/docsearch'
@@ -31,8 +28,21 @@ import { nextToasts, toastMs } from './lib/toast'
 import type { ToastKind } from './lib/toast'
 import './files.css'
 import './toast.css'
-import Study from './Study'
-import { LANGS, QUICK, QUICK_KEYS, buildContext, cleanPrep, loadLang, loadLastPrep, loadPrep, MAX_PREP, savePrep, saveLang, srLang } from './lib/prep'
+// Screens most people open rarely load only when they are opened, so the app starts faster on a phone.
+const Profile = lazy(() => import('./Profile'))
+const SettingsPage = lazy(() => import('./Settings'))
+const Study = lazy(() => import('./Study'))
+const SkillsPanel = lazy(() => import('./Skills').then(m => ({ default: m.SkillsPanel })))
+const SnipOverlay = lazy(() => import('./Snip').then(m => ({ default: m.SnipOverlay })))
+const loadExporter = () => import('./lib/exporter') // the Word and PDF writers
+const waiting = <div className="lazy-wait" role="status">Loading…</div>
+import { LANGS, QUICK, QUICK_KEYS, buildContext, loadLang, saveLang, srLang } from './lib/prep'
+import { cleanSkills, createSkillsStore, emptySkills, hasSkills, skillsContext } from './lib/skills'
+import type { Skills } from './lib/skills'
+import { Icon } from './Icons'
+import { isDefaultTitle, pickAutoTitle } from './lib/titles'
+import { askContext, fileCandidates, rankHits, searchTerms } from './lib/search'
+import type { Candidate, Hit } from './lib/search'
 import type { Lang, QuickKey } from './lib/prep'
 
 type Mode = 'Meeting' | 'Interview'
@@ -95,6 +105,7 @@ function useTypewriter(full: string, on: boolean, onDone: () => void): string {
 
 // Where the full text of long files is kept on this device.
 const docStore = createDocStore()
+const skillsStore = createSkillsStore(docStore, store)
 
 function renderAi(text: string): ReactNode {
   const inline = (s: string) =>
@@ -118,7 +129,8 @@ function App() {
   const [view, setViewState] = useState<View>(() => (routed ? viewFromPath(window.location.pathname) : 'dashboard'))
   const [typingId, setTypingId] = useState<string | null>(null)
   const [studyOpen, setStudyOpen] = useState(false)
-  const [mode, setMode] = useState<Mode>('Meeting')
+  const [mode, setModeState] = useState<Mode>(() => { try { return localStorage.getItem('nova.mode') === 'Interview' ? 'Interview' : 'Meeting' } catch { return 'Meeting' } })
+  const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem('nova.mode', m) } catch { /* storage blocked */ } } // the next session starts in the workspace you used last
   const [sessions, setSessions] = useState<Row[]>([])
   const [active, setActive] = useState<Row | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
@@ -149,7 +161,6 @@ function App() {
   const [readLabel, setReadLabel] = useState('NOVA is reading the image')
   const [recovery, setRecovery] = useState(false)
   const [capturing, setCapturing] = useState(false)
-  const [stats, setStats] = useState({ notes: 0, ai: 0 })
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
   const settingsRef = useRef<Settings>(DEFAULTS)
   const appliedRef = useRef(false)
@@ -180,12 +191,17 @@ function App() {
   const autoRef = useRef(true)
   const [chatLang, setChatLang] = useState<Lang>(() => loadLang(store))
   const langRef = useRef<Lang>(chatLang)
-  const [prep, setPrep] = useState('')
-  const prepRef = useRef('')
-  const [prepOpen, setPrepOpen] = useState(false)
+  const [skills, setSkills] = useState<Skills>(emptySkills()) // what NOVA should know: notes and documents, for this session
+  const skillsRef = useRef<Skills>(emptySkills())
+  const [skillsOpen, setSkillsOpen] = useState(false)
+  const [lastSkills, setLastSkills] = useState<Skills>(emptySkills())
   const [menuOpen, setMenuOpen] = useState(false)
-  const [prepDraft, setPrepDraft] = useState('')
-  const [prepReading, setPrepReading] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [renameDraft, setRenameDraft] = useState('')
+  const renameDoneRef = useRef(false)
+  const notesSessionRef = useRef('') // which session the notes on screen belong to
+  const autoNamedRef = useRef<Set<string>>(new Set())
   const micRef = useRef<CloudMic | null>(null)
   const silentRunRef = useRef(0) // how many cloud-mic chunks in a row had no sound
   const levelRef = useRef(0) // loudness of the latest microphone audio (0 to 1)
@@ -261,20 +277,38 @@ function App() {
   }, [notes.length, interim, active, aiBusy, readBusy])
 
   async function loadSessions() {
+    const counted = await supabase.from('sessions').select('*, notes(count)').order('created_at', { ascending: false })
+    if (!counted.error) {
+      setSessions((counted.data as (Row & { notes?: { count: number }[] })[]).map(({ notes: n, ...rest }) => ({ ...rest, noteCount: n?.[0]?.count })))
+      return
+    }
     const { data, error } = await supabase.from('sessions').select('*').order('created_at', { ascending: false })
     if (error) setError(error.message); else setSessions(data as Row[])
-    void loadStats()
-  }
-  async function loadStats() {
-    const n = await supabase.from('notes').select('id', { count: 'exact', head: true })
-    const a = await supabase.from('notes').select('id', { count: 'exact', head: true }).eq('kind', 'ai')
-    setStats({ notes: n.count ?? 0, ai: a.count ?? 0 })
   }
   async function renameSession(id: string, name: string) {
     const { error } = await supabase.from('sessions').update({ title: name }).eq('id', id)
     if (error) { setError(error.message); return }
     setSessions(list => list.map(x => x.id === id ? { ...x, title: name } : x))
+    setActive(a => a && a.id === id ? { ...a, title: name } : a)
   }
+  function startRename() { if (!active) return; renameDoneRef.current = false; setRenameDraft(active.title); setRenaming(true) }
+  async function commitRename() {
+    if (renameDoneRef.current || !active) return
+    renameDoneRef.current = true
+    setRenaming(false)
+    const t = renameDraft.trim()
+    if (t && t !== active.title) { autoNamedRef.current.add(active.id); await renameSession(active.id, t) } // a name you chose is never replaced
+  }
+  // A session still called "Meeting 12/4/2026" is named after what it is about, once there is something to go on.
+  useEffect(() => {
+    const a = active
+    if (!a || !isDefaultTitle(a.title) || autoNamedRef.current.has(a.id) || notesSessionRef.current !== a.id) return
+    const t = pickAutoTitle(notes)
+    if (!t) return
+    autoNamedRef.current.add(a.id)
+    void renameSession(a.id, t)
+  }, [active?.id, active?.title, notes])
+  useEffect(() => { if (!menuOpen) setExportOpen(false) }, [menuOpen])
   // Notifications: green for good news, red for problems, purple for information. Tap one to dismiss it.
   function toast(kind: ToastKind, text: string) {
     if (!text) return
@@ -294,19 +328,35 @@ function App() {
   async function copyText(t: string) {
     try { await navigator.clipboard.writeText(t); flash('Copied to clipboard') } catch { setError('Could not copy to the clipboard.') }
   }
-  function exportTxt() {
-    const blob = new Blob([sessionText()], { type: 'text/plain' })
+  function downloadBlob(blob: Blob, name: string) {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `${active?.title ?? 'session'}.txt`.replace(/[\\/:*?"<>|]/g, '-')
+    a.download = name
     a.click()
-    URL.revokeObjectURL(a.href)
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000)
+  }
+  async function exportTxt() {
+    const { exportFileName } = await loadExporter()
+    downloadBlob(new Blob([sessionText()], { type: 'text/plain' }), exportFileName(active?.title ?? 'session', 'txt'))
     flash('Session exported')
+  }
+  // Word and PDF are written right here on the device, so they work offline and need nothing installed.
+  async function exportAs(kind: 'docx' | 'pdf' | 'txt') {
+    if (!active) return
+    setMenuOpen(false)
+    if (kind === 'txt') { await exportTxt(); return }
+    try {
+      const { buildDocx, buildPdf, exportFileName, sessionBlocks } = await loadExporter()
+      const blocks = sessionBlocks(active.title, `${active.mode} · ${new Date(active.created_at).toLocaleString()}`, notes)
+      const bytes = kind === 'docx' ? buildDocx(blocks) : buildPdf(blocks, active.title)
+      downloadBlob(new Blob([bytes as BlobPart], { type: kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf' }), exportFileName(active.title, kind))
+      flash(kind === 'docx' ? 'Word document saved' : 'PDF saved')
+    } catch { setError('Could not make that file. Try the plain text export.') }
   }
   async function loadNotes(id: string) {
     const { data, error } = await supabase.from('notes').select('id,content,kind,created_at')
       .eq('session_id', id).order('created_at', { ascending: true })
-    if (error) setError(error.message); else { notesRef.current = data as Note[]; setNotes(data as Note[]) }
+    if (error) setError(error.message); else { notesRef.current = data as Note[]; notesSessionRef.current = id; setNotes(data as Note[]) }
   }
   async function saveSettings(next: Settings) {
     if (next.theme !== settingsRef.current.theme) applyTheme(next.theme)
@@ -318,7 +368,7 @@ function App() {
     if (!auth || !window.confirm('Delete ALL your sessions and notes? This cannot be undone.')) return
     const { error } = await supabase.from('sessions').delete().eq('user_id', auth.user.id)
     if (error) { setError(error.message); return }
-    setActive(null); setSessions([]); setStats({ notes: 0, ai: 0 })
+    setActive(null); setSessions([])
   }
   async function createSession() {
     setError('')
@@ -405,37 +455,26 @@ function App() {
     }, 3000)
   }
   function changeLang(l: Lang) { setChatLang(l); langRef.current = l; saveLang(store, l) }
-  function openPrep() { setPrepDraft(prep); setPrepOpen(o => !o) }
-  function commitPrep(text: string) {
+  async function openSkills() { if (!skillsOpen) setLastSkills(await skillsStore.loadLast()); setSkillsOpen(o => !o) }
+  async function saveSkills(next: Skills) {
     const a = activeRef.current
     if (!a) return
-    const clean = savePrep(store, a.id, text)
-    setPrep(clean); prepRef.current = clean; setPrepDraft(clean)
-    flash(clean ? 'Prep saved. NOVA will use it.' : 'Prep cleared.')
-  }
-  async function loadPrepFile(f: File) {
-    const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
-    const isText = /\.(txt|md|csv)$/i.test(f.name) || f.type.startsWith('text/')
-    if (!isPdf && !isText) { setError('Prep files must be a PDF or a text file (.txt or .md). For a Word CV, copy its text and paste it here.'); return }
-    setError('')
-    try {
-      let text = ''
-      if (isPdf) {
-        setPrepReading(true)
-        text = await extractPdfText(f, 30)
-        if (!text.trim()) { setError('This PDF has no selectable text (it may be a scan). Copy the text and paste it here instead.'); return }
-      } else text = await f.text()
-      if (text.trim().length > MAX_PREP) flash('Long file: only the first ' + MAX_PREP + ' characters are used.', 'info')
-      setPrepDraft(cleanPrep(text))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not read that file.')
-    } finally { setPrepReading(false) }
+    const clean = cleanSkills(next)
+    await skillsStore.save(a.id, clean) // whole documents, kept on this device
+    setSkills(clean); skillsRef.current = clean
+    flash(hasSkills(clean) ? 'Skills saved. NOVA will use them.' : 'Skills cleared.')
   }
   useEffect(() => {
     const id = active?.id
-    const v = id ? loadPrep(store, id) : ''
-    setPrep(v); prepRef.current = v; setPrepDraft(v); setPrepOpen(false); setMenuOpen(false); setStudyOpen(false); clearAttachments()
+    skillsRef.current = emptySkills(); setSkills(emptySkills()); setSkillsOpen(false); setMenuOpen(false); setStudyOpen(false); clearAttachments()
+    if (!id) return
+    let alive = true
+    void skillsStore.load(id).then(v => { if (alive) { skillsRef.current = v; setSkills(v) } })
+    return () => { alive = false }
   }, [active?.id])
+  // What was said lately, used to pick the parts of your Skills that matter for the next question.
+  const recentQuery = () => notesRef.current.filter(n => n.kind !== 'ai').slice(-3).map(n => n.content).join(' ').slice(-1500)
+  const skillsFor = (query: string) => skillsContext(skillsRef.current, query)
 
   function startListening() {
     if (!SR && !cloudMicSupported) return
@@ -806,7 +845,7 @@ function App() {
       if (activeRef.current?.id === a.id) await loadNotes(a.id)
 
       const style = settingsRef.current.style
-      const notes = [...context, ...buildContext({ prep: prepRef.current, lang: langRef.current, quick: null })]
+      const notes = [...context, ...buildContext({ prep: '', lang: langRef.current, quick: null, skills: skillsFor(`${f.name} ${raw.slice(0, 800)}`) })]
       let answer: string
       if (total <= FULL_PASS_CHARS) {
         setReadLabel('NOVA is reading the whole file')
@@ -847,7 +886,7 @@ function App() {
         ? {
             task: 'image', mode: a.mode, image: b64, style: settingsRef.current.style,
             // the recent conversation, plus background and language, so "solve number 3" or Kiswahili replies are respected
-            notes: [...notesRef.current.slice(-12).map(n => ({ kind: n.kind, content: n.content })), ...buildContext({ prep: prepRef.current, lang: langRef.current, quick: null })]
+            notes: [...notesRef.current.slice(-12).map(n => ({ kind: n.kind, content: n.content })), ...buildContext({ prep: '', lang: langRef.current, quick: null, skills: skillsFor(recentQuery()) })]
           }
         : { mode: a.mode, image: b64 }
       const r = await fetch('/api/assist', {
@@ -1028,6 +1067,37 @@ function App() {
       flash(`NOVA learned ${fresh.length} new thing${fresh.length > 1 ? 's' : ''} about you`)
     } catch { /* learning is best effort */ }
   }
+  // Looks inside every session: your notes, NOVA's replies, text read from screens, and the full text of long files kept on this device.
+  async function searchEverything(q: string): Promise<Hit[]> {
+    const terms = searchTerms(q)
+    if (!terms.length) return []
+    const [direct, big] = await Promise.all([
+      supabase.from('notes').select('id, session_id, kind, content').or(terms.map(t => `content.ilike.%${t}%`).join(',')).limit(300),
+      supabase.from('notes').select('id, session_id').like('content', '[File: %preview only%').limit(60)
+    ])
+    const cands: Candidate[] = []
+    for (const n of (direct.data ?? []) as { id: string; session_id: string; kind: string; content: string }[]) {
+      if (parseImageNote(n.content)) continue // a photo has no words to find
+      const f = parseFileNote(n.content)
+      cands.push({ noteId: String(n.id), sessionId: String(n.session_id), kind: f ? 'file' : n.kind, text: f ? `${f.name}\n${f.body}` : n.content })
+    }
+    for (const f of (big.data ?? []) as { id: string; session_id: string }[]) {
+      const full = await docStore.load(String(f.id)) // a long file's whole text is on this device
+      if (full) cands.push(...fileCandidates(String(f.id), String(f.session_id), full))
+    }
+    return rankHits(q, cands, 30)
+  }
+  // NOVA answers a question from the passages that were found, and says which session each came from.
+  async function askAcrossSessions(q: string, hits: Hit[]): Promise<string> {
+    const titles = new Map(sessions.map(s => [s.id, s.title]))
+    const ctx = askContext(hits.map(h => ({ ...h, sessionTitle: titles.get(h.sessionId) ?? 'a session' })))
+    try {
+      return await requestAi('Meeting', [
+        { kind: 'file', content: "PASSAGES FROM THE USER'S OWN SESSIONS (their notes, NOVA's replies and their files). Answer from these, say which session each point comes from, and say so plainly if they do not contain the answer.\n\n" + ctx },
+        { kind: 'note', content: q }
+      ], false)
+    } catch (e) { setError(e instanceof Error ? e.message : 'NOVA could not answer that.'); return '' }
+  }
   async function requestAi(m: Mode, list: { kind: string; content: string }[], full = false): Promise<string> {
     const { data: s } = await supabase.auth.getSession()
     const r = await fetch('/api/assist', {
@@ -1084,12 +1154,12 @@ function App() {
     try {
       const base = notesRef.current.map(n => ({ kind: n.kind, content: n.content }))
       const full = false // every ask is answered directly; only importing a meeting writes a summary
-      // prep, reply language and quick-reply instructions ride along with the request but are not saved as notes
+      // skills, reply language and quick-reply instructions ride along with the request but are not saved as notes
       // long files added on this device: send the passages that best match the question
       const docs = await bigDocs()
       const query = notesRef.current.filter(n => n.kind === 'transcript' || n.kind === 'note').slice(-2).map(n => n.content).join(' ')
       const excerpts = docs.length ? pickExcerpts(query, docs) : ''
-      const list = [...base, ...(excerpts ? [{ kind: 'file', content: excerpts }] : []), ...buildContext({ prep: prepRef.current, lang: langRef.current, quick })]
+      const list = [...base, ...(excerpts ? [{ kind: 'file', content: excerpts }] : []), ...buildContext({ prep: '', lang: langRef.current, quick, skills: skillsFor(query) })]
       const text = await requestAi(a.mode, list, full)
       const { data: saved, error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'ai' }).select('id').single()
       if (error) { if (!sessionGone(error)) throw new Error(error.message) }
@@ -1156,12 +1226,12 @@ function App() {
       {notes.length === 0 && !interim && <div className="empty">{emptyHint}</div>}
       {notes.map(n => n.kind === 'ai' ? (
         <div className="bubble ai" key={n.id}>
-          <div className="meta">✧ NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button></div>{n.id === typingId ? renderAi(fixPartial(typed)) : <RichText text={n.content} fallback={renderAi(n.content)} />}
+          <div className="meta">NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button></div>{n.id === typingId ? renderAi(fixPartial(typed)) : <RichText text={n.content} fallback={renderAi(n.content)} />}
           {n.id === latestAi?.id && n.id !== typingId && quickRow}
         </div>
       ) : n.kind === 'screen' ? (
         <div className={`bubble screen ${parseFileNote(n.content) ? 'file-only' : ''}`} key={n.id}>
-          {renderFileNote(n) ?? <><div className="meta">◫ On screen</div>{renderAi(n.content)}</>}
+          {renderFileNote(n) ?? <><div className="meta">On screen</div>{renderAi(n.content)}</>}
         </div>
       ) : parseImageNote(n.content) ? (
         <div className="bubble note file-only" key={n.id}>
@@ -1244,10 +1314,10 @@ function App() {
           <div><h2>NOVA</h2><span>COPILOT</span></div>
         </div>
         <p className="section-label">WORKSPACE</p>
-        <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}>◈ &nbsp; Dashboard</button>
-        <button className={`nav-item ${view === 'sessions' ? 'active' : ''}`} onClick={() => setView('sessions')}>◷ &nbsp; Sessions</button>
-        <button className={`nav-item ${view === 'profile' ? 'active' : ''}`} onClick={() => setView('profile')}>◐ &nbsp; Profile</button>
-        <button className={`nav-item ${view === 'settings' ? 'active' : ''}`} onClick={() => setView('settings')}>⚙ &nbsp; Settings</button>
+        <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}><Icon name="dashboard" /><span>Dashboard</span></button>
+        <button className={`nav-item ${view === 'sessions' ? 'active' : ''}`} onClick={() => setView('sessions')}><Icon name="sessions" /><span>Sessions</span></button>
+        <button className={`nav-item ${view === 'profile' ? 'active' : ''}`} onClick={() => setView('profile')}><Icon name="profile" /><span>Profile</span></button>
+        <button className={`nav-item ${view === 'settings' ? 'active' : ''}`} onClick={() => setView('settings')}><Icon name="settings" /><span>Settings</span></button>
         <div className="sidebar-bottom">
           <div className="profile" style={{ cursor: 'pointer' }} onClick={() => setView('profile')}>
             <div className="avatar">{(shownName || auth.user.email || 'N')[0].toUpperCase()}</div>
@@ -1263,21 +1333,21 @@ function App() {
             <div className="system-status"><span className="status-dot" />Synced</div>
           </header>
         )}
-        {snip && <SnipOverlay url={snip.url} width={snip.width} height={snip.height} onDone={r => void finishSnip(r)} onCancel={cancelSnip} />}
+        {snip && <Suspense fallback={null}><SnipOverlay url={snip.url} width={snip.width} height={snip.height} onDone={r => void finishSnip(r)} onCancel={cancelSnip} /></Suspense>}
         <div className="nova-toasts" aria-live="polite">
           {toasts.map(t => (
             <div key={t.id} className={`nova-toast ${t.kind}`} role={t.kind === 'bad' ? 'alert' : 'status'}
               style={{ ['--ms' as string]: `${toastMs(t.kind, t.text)}ms` }} onClick={() => setToasts(list => list.filter(x => x.id !== t.id))}>
-              <span className="nova-toast-icon" aria-hidden="true">{t.kind === 'good' ? '✓' : t.kind === 'bad' ? '!' : 'i'}</span>
+              <span className="nova-toast-icon" aria-hidden="true"><Icon name={t.kind === 'good' ? 'check' : t.kind === 'bad' ? 'alert' : 'info'} /></span>
               <span className="nova-toast-text">{t.text}</span>
-              <button className="nova-toast-x" aria-label="Dismiss">✕</button>
+              <button className="nova-toast-x" aria-label="Dismiss"><Icon name="close" /></button>
               <i className="nova-toast-bar" />
             </div>
           ))}
         </div>
 
-        {view === 'profile' && <Profile user={auth.user} sessionCount={sessions.length} onDeleteAll={deleteAllData} onSignOut={() => void supabase.auth.signOut()} />}
-        {view === 'settings' && <SettingsPage settings={settings} onChange={saveSettings} />}
+        {view === 'profile' && <Suspense fallback={waiting}><Profile user={auth.user} sessionCount={sessions.length} onDeleteAll={deleteAllData} onSignOut={() => void supabase.auth.signOut()} /></Suspense>}
+        {view === 'settings' && <Suspense fallback={waiting}><SettingsPage settings={settings} onChange={saveSettings} /></Suspense>}
 
         {view === 'dashboard' && (
           <>
@@ -1286,20 +1356,15 @@ function App() {
               <h1>Think clearly.<br /><span>Perform confidently.</span></h1>
               <p>Your AI assistant for meetings, interviews and important conversations for free.</p>
             </section>
-            <section className="stats3">
-              <div className="stat"><b>{sessions.length}</b><span>Sessions</span></div>
-              <div className="stat"><b>{stats.notes}</b><span>Notes captured</span></div>
-              <div className="stat"><b>{stats.ai}</b><span>AI suggestions</span></div>
-            </section>
             <section className="mode-section">
               <div className="section-heading"><div><h2>Choose your workspace</h2><p>Select how NOVA should assist you.</p></div></div>
               <div className="mode-grid">
                 <button className={`mode-card ${mode === 'Meeting' ? 'selected' : ''}`} onClick={() => setMode('Meeting')}>
-                  <div className="mode-icon">◉</div><h3>Meeting Assistant</h3>
+                  <div className="mode-icon"><Icon name="meeting" size={26} /></div><h3>Meeting Assistant</h3>
                   <p>Follow conversations, capture key points and generate meeting summaries .</p>
                 </button>
                 <button className={`mode-card ${mode === 'Interview' ? 'selected' : ''}`} onClick={() => setMode('Interview')}>
-                  <div className="mode-icon">✧</div><h3>Interview Assistant</h3>
+                  <div className="mode-icon"><Icon name="interview" size={26} /></div><h3>Interview Assistant</h3>
                   <p>Organize your thoughts, understand questions and prepare clear responses.</p>
                 </button>
               </div>
@@ -1311,16 +1376,16 @@ function App() {
                 <input className="field" style={{ marginTop: 14, maxWidth: 420 }} placeholder="Session title (optional)"
                   value={title} onChange={e => setTitle(e.target.value)} />
               </div>
-              <LoadButton className="start-button" onClick={createSession}>Start session <span>→</span></LoadButton>
+              <LoadButton className="start-button" onClick={createSession}>Start session <Icon name="arrowRight" /></LoadButton>
             </section>
             {sessions.length > 0 && (
               <section className="recent">
-                <div className="head-row"><h2>Recent sessions</h2><button className="ghost" onClick={() => setView('sessions')}>View all →</button></div>
+                <div className="head-row"><h2>Recent sessions</h2><button className="ghost" onClick={() => setView('sessions')}>View all <Icon name="arrowRight" /></button></div>
                 <div className="list">
                   {sessions.slice(0, 3).map(s => (
                     <button className="row row-link" key={s.id} onClick={() => { setActive(s); setView('sessions') }}>
                       <span className="row-main"><strong>{s.title}</strong><small><span className="badge">{s.mode.toUpperCase()}</span> {new Date(s.created_at).toLocaleString()}</small></span>
-                      <span className="chev">→</span>
+                      <span className="chev"><Icon name="arrowRight" /></span>
                     </button>
                   ))}
                 </div>
@@ -1333,7 +1398,7 @@ function App() {
           <section className="view">
             <div className="head-row">
               <h2>Your sessions</h2>
-              <button className="ghost" onClick={() => setShowImport(!showImport)}>{showImport ? 'Close' : '+ Import meeting'}</button>
+              <button className="ghost" onClick={() => setShowImport(!showImport)}>{showImport ? 'Close' : <><Icon name="plus" /> Import meeting</>}</button>
             </div>
             {showImport && (
               <div className="import">
@@ -1352,28 +1417,41 @@ function App() {
                 </LoadButton>
               </div>
             )}
-            <SessionList sessions={sessions} onOpen={setActive} onDelete={deleteSession} onRename={renameSession} />
+            <SessionList sessions={sessions} onOpen={setActive} onDelete={deleteSession} onRename={renameSession} onSearch={searchEverything} onAsk={askAcrossSessions} />
           </section>
         )}
 
         {view === 'sessions' && active && (
           <section className="session">
             <div className="session-head">
-              <button className="ghost" onClick={() => setActive(null)} aria-label="Back to sessions">←</button>
+              <button className="ghost icon-btn" onClick={() => setActive(null)} aria-label="Back to sessions"><Icon name="arrowLeft" /></button>
               <div className="grow">
-                <h2>{active.title}</h2>
+                {renaming ? (
+                  <input className="field title-edit" autoFocus value={renameDraft} aria-label="Session name" maxLength={120}
+                    onChange={e => setRenameDraft(e.target.value)} onBlur={() => void commitRename()}
+                    onKeyDown={e => { if (e.key === 'Enter') void commitRename(); else if (e.key === 'Escape') { renameDoneRef.current = true; setRenaming(false) } }} />
+                ) : (
+                  <h2><button className="title-btn" onClick={startRename} title="Tap to rename">{active.title}<Icon name="pencil" /></button></h2>
+                )}
                 <small><span className="status-dot" title="Synced" /> {new Date(active.created_at).toLocaleString()} <span className="badge">{active.mode.toUpperCase()}</span></small>
               </div>
-              <button className="ghost menu-btn" onClick={() => setMenuOpen(o => !o)} aria-label="Menu" aria-expanded={menuOpen}>☰</button>
+              <button className="ghost icon-btn menu-btn" onClick={() => setMenuOpen(o => !o)} aria-label="Menu" aria-expanded={menuOpen}><Icon name="menu" /></button>
               {menuOpen && (
                 <>
                   <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
                   <div className="menu-panel" role="menu">
-                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); void copyText(sessionText()) }}>⧉ Copy all</button>
-                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); exportTxt() }}>⇩ Export</button>
-                    <LoadButton className="menu-item" onClick={async () => { await learnFrom(active, notes, true); setMenuOpen(false) }}>✧ Learn</LoadButton>
-                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setStudyOpen(true) }}>✎ Study: quiz &amp; flashcards</button>
-                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); openPrep() }}>{prep ? '📎 Prep ✓' : '📎 Prep'}</button>
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); void copyText(sessionText()) }}><Icon name="copy" /> Copy all</button>
+                    <button className="menu-item" role="menuitem" aria-expanded={exportOpen} onClick={() => setExportOpen(o => !o)}><Icon name="download" /> Export<Icon name="chevronDown" className="menu-chev" /></button>
+                    {exportOpen && (
+                      <div className="menu-sub">
+                        <button className="menu-item sub" role="menuitem" onClick={() => exportAs('docx')}>Word document (.docx)</button>
+                        <button className="menu-item sub" role="menuitem" onClick={() => exportAs('pdf')}>PDF</button>
+                        <button className="menu-item sub" role="menuitem" onClick={() => exportAs('txt')}>Plain text (.txt)</button>
+                      </div>
+                    )}
+                    <LoadButton className="menu-item" onClick={async () => { await learnFrom(active, notes, true); setMenuOpen(false) }}><Icon name="sparkles" /> Learn</LoadButton>
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setStudyOpen(true) }}><Icon name="study" /> Study: quiz &amp; flashcards</button>
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); void openSkills() }}><Icon name="skills" /> Skills{hasSkills(skills) && <span className="menu-on">On</span>}</button>
                     <label className="menu-item menu-row">
                       <span>Language</span>
                       <select className="lang-select" value={chatLang} onChange={e => { changeLang(e.target.value as Lang); setMenuOpen(false) }} aria-label="Language">
@@ -1384,26 +1462,12 @@ function App() {
                 </>
               )}
             </div>
-            {prepOpen && (
-              <div className="prep-panel">
-                <p>Load a PDF or text file, or paste your CV, the job description or any notes. NOVA uses them to tailor its answers in this session.</p>
-                <textarea value={prepDraft} maxLength={MAX_PREP} onChange={e => setPrepDraft(e.target.value)} placeholder="e.g. I am a data analyst with 3 years of experience. The job is…" />
-                <div className="prep-row">
-                  <button className="ghost" onClick={() => { commitPrep(prepDraft); setPrepOpen(false) }}>Save</button>
-                  <label className="ghost" style={{ cursor: 'pointer' }}>{prepReading ? 'Reading PDF…' : 'Load PDF or .txt'}
-                    <input type="file" accept=".pdf,application/pdf,.txt,.md,.csv,text/plain" hidden disabled={prepReading} onChange={e => { const f = e.target.files?.[0]; if (f) void loadPrepFile(f); e.target.value = '' }} />
-                  </label>
-                  {loadLastPrep(store) && loadLastPrep(store) !== prepDraft && <button className="ghost" onClick={() => setPrepDraft(loadLastPrep(store))}>Use my last prep</button>}
-                  {prepDraft && <button className="ghost" onClick={() => { setPrepDraft(''); commitPrep('') }}>Clear</button>}
-                  <span className="prep-count">{prepDraft.length}/{MAX_PREP}</span>
-                </div>
-              </div>
-            )}
+            {skillsOpen && <Suspense fallback={waiting}><SkillsPanel initial={skills} last={lastSkills} onSave={saveSkills} onClose={() => setSkillsOpen(false)} onMessage={(k, t) => toast(k === 'good' ? 'good' : k === 'bad' ? 'bad' : 'info', t)} /></Suspense>}
 
             <div className="feed">{renderFeed()}</div>
 
             {meter}
-            {studyOpen && <Study sessionId={active.id} title={active.title} generate={generateStudy} onClose={() => setStudyOpen(false)} />}
+            {studyOpen && <Suspense fallback={waiting}><Study sessionId={active.id} title={active.title} generate={generateStudy} onClose={() => setStudyOpen(false)} /></Suspense>}
             <Dock
               mode={active.mode}
               listening={listening} auto={auto} capturing={capturing} sharing={sharing} watching={watching}
