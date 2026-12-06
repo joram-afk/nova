@@ -1,0 +1,29 @@
+# Runs on every upload that is not straight to main, and on every pull request.
+# It type-checks the code, runs the tests, and builds the site, so a broken file is caught before it goes live.
+name: Check
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+      - name: Type-check
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Build the site
+        run: npm run build
+      - name: Windows app tests
+        working-directory: desktop
+        run: node --test
