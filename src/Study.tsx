@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Icon } from './Icons'
 import RichText from './RichText'
 import { loadCards, loadQuiz, nextQueue, parseCards, parseQuiz, saveStudy, scoreQuiz, shuffle, shuffleQuiz } from './lib/study'
 import type { Card, QuizQ } from './lib/study'
@@ -79,7 +80,7 @@ export default function Study({ sessionId, title, generate, onClose }: Props) {
     <div className="study-overlay" role="dialog" aria-label="Study tools">
       <div className="study-head">
         <h2>Study · {title}</h2>
-        <button className="ghost" onClick={onClose} aria-label="Close">✕</button>
+        <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
       </div>
 
       <div className="study-tabs" role="tablist">
@@ -115,7 +116,7 @@ export default function Study({ sessionId, title, generate, onClose }: Props) {
               return (
                 <button key={i} className={`study-option ${state}`} disabled={picked !== null} onClick={() => pick(i)}>
                   <b>{String.fromCharCode(65 + i)}</b><span><RichText text={o} inline /></span>
-                  {state === 'right' && <i>✓</i>}{state === 'wrong' && <i>✗</i>}
+                  {state === 'right' && <i><Icon name="check" /></i>}{state === 'wrong' && <i><Icon name="close" /></i>}
                 </button>
               )
             })}

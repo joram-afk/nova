@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './Icons'
 import type { ReactNode } from 'react'
 import { LoadButton } from './Spinner'
 import { formatBytes } from './lib/files'
@@ -60,17 +61,17 @@ export default function Dock(p: Props) {
   }, [p.noteText])
 
   const showStatus = p.listening || p.capturing || p.sharing
-  const suggestLabel = p.aiBusy ? 'Thinking…' : p.mode === 'Meeting' ? '✧ Summarize' : '✧ Suggest'
+  const suggestLabel = p.aiBusy ? 'Thinking…' : p.mode === 'Meeting' ? 'Summarize' : 'Suggest'
 
   return (
     <div className="dock">
       {p.listening && p.pin && (
-        <div className="pin"><div className="meta">✧ LATEST SUGGESTION</div>{p.pin}</div>
+        <div className="pin"><div className="meta">LATEST SUGGESTION</div>{p.pin}</div>
       )}
 
       {showStatus && (
         <div className="status">
-          {p.listening && <div className="strip warn">● Mic is on · tell everyone being recorded</div>}
+          {p.listening && <div className="strip warn"><span className="rec-dot" aria-hidden /> Mic is on · tell everyone being recorded</div>}
           {p.capturing && (
             <div className="strip rec">
               <span><i className="pulse" />Capturing meeting audio · use headphones</span>
@@ -79,7 +80,7 @@ export default function Dock(p: Props) {
           )}
           {p.sharing && (
             <div className="strip share">
-              <span className="share-title">◫ {p.shareLabel ? `Sharing ${p.shareLabel}` : 'Sharing screen'} · only read text is saved</span>
+              <span className="share-title">{p.shareLabel ? `Sharing ${p.shareLabel}` : 'Sharing screen'} · only read text is saved</span>
               {p.shareWhole && <span className="share-hint">The whole screen is shared, so NOVA may read its own window. Switching to one window works better.</span>}
               <div className="strip-actions">
                 {p.onSnip && <button className="mini" onClick={() => void p.onSnip?.()}>Snip</button>}
@@ -102,9 +103,9 @@ export default function Dock(p: Props) {
                 <div className={`attach-chip ${square ? 'img' : ''} ${a.status}`} key={a.id}>
                   {a.status === 'loading' ? <span className="attach-spin" aria-label="Opening the file" />
                     : square && a.preview ? <img src={a.preview} alt={a.name} onError={() => setBroken(b => ({ ...b, [a.id]: true }))} />
-                    : <span className="attach-ico">▤</span>}
+                    : <span className="attach-ico"><Icon name="file" /></span>}
                   {!square && <span className="attach-name"><span>{a.name}</span><small>{a.status === 'loading' ? 'Opening…' : formatBytes(a.size)}</small></span>}
-                  <button aria-label={`Remove ${a.name}`} onClick={() => p.onRemoveAttachment(a.id)}>✕</button>
+                  <button aria-label={`Remove ${a.name}`} onClick={() => p.onRemoveAttachment(a.id)}><Icon name="close" /></button>
                 </div>
               )
             })}
@@ -128,21 +129,21 @@ export default function Dock(p: Props) {
                 <div className="menu-backdrop" onClick={() => setPlusOpen(false)} />
                 <div className="plus-menu" role="menu">
                   <label className="plus-item" role="menuitem">
-                    <span className="ico">▣</span>Photo or screenshot
+                    <span className="ico"><Icon name="image" /></span>Photo or screenshot
                     <input type="file" hidden multiple accept="image/*" onChange={e => { const fs = Array.from(e.target.files ?? []); setPlusOpen(false); fs.forEach(f => p.onFile(f)); e.target.value = '' }} />
                   </label>
                   <label className="plus-item" role="menuitem">
-                    <span className="ico">▤</span>Document or file
+                    <span className="ico"><Icon name="file" /></span>Document or file
                     <input type="file" hidden multiple onChange={e => { const fs = Array.from(e.target.files ?? []); setPlusOpen(false); fs.forEach(f => p.onFile(f)); e.target.value = '' }} />
                   </label>
                   {p.canShare && (
                     <button className="plus-item" role="menuitem" onClick={() => { setPlusOpen(false); void p.onToggleShare() }}>
-                      <span className="ico">◫</span>{p.sharing ? 'Stop sharing screen' : 'Share screen'}
+                      <span className="ico"><Icon name="monitor" /></span>{p.sharing ? 'Stop sharing screen' : 'Share screen'}
                     </button>
                   )}
                   {p.canShare && (
                     <button className="plus-item" role="menuitem" onClick={() => { setPlusOpen(false); void p.onToggleCapture() }}>
-                      <span className="ico">◉</span>{p.capturing ? 'Stop meeting audio' : 'Meeting audio'}
+                      <span className="ico"><Icon name="audio" /></span>{p.capturing ? 'Stop meeting audio' : 'Meeting audio'}
                     </button>
                   )}
                 </div>
@@ -154,7 +155,7 @@ export default function Dock(p: Props) {
               <span className="knob" />Auto
             </button>
             {!p.auto && (
-              <LoadButton className="ghost" loading={p.aiBusy} disabled={!p.hasNotes} onClick={p.onSummarize}>{suggestLabel}</LoadButton>
+              <LoadButton className="ghost" loading={p.aiBusy} disabled={!p.hasNotes} onClick={p.onSummarize}>{!p.aiBusy && <Icon name="sparkles" />}{suggestLabel}</LoadButton>
             )}
           </div>
           <span className="chatbox-spacer" />

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from './Icons'
 import { THEMES } from './lib/settings'
 import type { Settings } from './lib/settings'
 import { LoadButton } from './Spinner'
@@ -100,11 +101,11 @@ export default function SettingsPage({ settings, onChange }: Props) {
         <LoadButton className="start-button" disabled={!draft.trim() || memories.length >= 40} onClick={addMemory}>Save</LoadButton>
         {memories.length === 0
           ? <p>No memories yet.</p>
-          : <ul className="memlist">{memories.map((m, i) => <li key={i}><span>{m}</span><button className="ghost" aria-label="Forget this" onClick={() => forget(i)}>✕</button></li>)}</ul>}
+          : <ul className="memlist">{memories.map((m, i) => <li key={i}><span>{m}</span><button className="ghost" aria-label="Forget this" onClick={() => forget(i)}><Icon name="close" /></button></li>)}</ul>}
         {learned.length > 0 && (
           <>
             <div className="sub">Learned about you</div>
-            <ul className="memlist">{learned.map((m, i) => <li key={i}><span>{m}</span><button className="ghost" aria-label="Forget this" onClick={() => forgetLearned(i)}>✕</button></li>)}</ul>
+            <ul className="memlist">{learned.map((m, i) => <li key={i}><span>{m}</span><button className="ghost" aria-label="Forget this" onClick={() => forgetLearned(i)}><Icon name="close" /></button></li>)}</ul>
           </>
         )}
       </div>

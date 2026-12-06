@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './Icons'
 import { extractFileText, fileKind, fileTypeLabel } from './lib/files'
 import { extractPdfText, openPdfForView } from './lib/pdf'
 import { fileStore } from './lib/filestore'
@@ -37,7 +38,7 @@ export function FileBubble({ id, name, info, image, savedText, loadFullText }: B
         </button>
       ) : (
         <button className="file-bubble" onClick={() => setOpen(true)} aria-label={`Open ${name}`}>
-          <span className="file-ico" aria-hidden>{image ? '▣' : '▤'}</span>
+          <span className="file-ico" aria-hidden><Icon name={image ? 'image' : 'file'} size="1.3em" /></span>
           <span className="file-name"><span>{name}</span>{info && <small>{info}</small>}</span>
         </button>
       )}
@@ -75,7 +76,7 @@ function FileViewer({ id, name, savedText, loadFullText, onClose }: { id: string
   return (
     <div className="viewer" role="dialog" aria-label={name}>
       <header className="viewer-bar">
-        <button className="viewer-x" onClick={onClose} aria-label="Close">←</button>
+        <button className="viewer-x" onClick={onClose} aria-label="Close"><Icon name="arrowLeft" size="1.3em" /></button>
         <div className="viewer-title"><span>{name}</span><small>{fileTypeLabel(name, stored?.type ?? '')}</small></div>
         {stored && <button className="viewer-open" onClick={openInApp}>Open in app</button>}
       </header>

@@ -1,0 +1,97 @@
+/* Line icons, readable text sizes, the dashboard on a phone, search, skills and export.
+   Loaded after the other stylesheets, so these rules win where they overlap. */
+
+/* ---- icons ---- */
+.icon { flex: none; vertical-align: -0.2em; }
+.nav-item { display: inline-flex; align-items: center; gap: 10px; }
+.mode-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 14px; border-radius: 12px; background: rgba(169, 145, 255, .12); color: #a991ff; font-size: 0; }
+.start-button .icon, .ghost .icon { margin-left: 2px; }
+.icon-btn { display: inline-grid; place-items: center; min-width: 40px; min-height: 40px; padding: 0 !important; }
+.chev { display: inline-grid; place-items: center; }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; }
+.menu-item .menu-chev { margin-left: auto; opacity: .7; }
+.menu-sub { padding-left: 18px; border-left: 2px solid rgba(169, 145, 255, .25); margin: 0 0 4px 14px; }
+.menu-item.sub { font-size: 14px; padding-top: 9px; padding-bottom: 9px; }
+.menu-on { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: rgba(169, 145, 255, .18); color: #c5b5ff; font-size: 11px; font-weight: 600; }
+.nova-toast-icon { display: inline-grid; place-items: center; }
+.nova-toast-icon .icon, .nova-toast-x .icon { vertical-align: 0; }
+.plus-item .ico { display: inline-grid; place-items: center; width: 22px; }
+.attach-ico { display: inline-grid; place-items: center; font-size: 22px; color: #a991ff; }
+.rec-dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: #ff6b6b; animation: rec-pulse 1.4s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+
+/* ---- text that was too small to read ---- */
+.brand span { font-size: 11px; }
+.section-label, .eyebrow { font-size: 11.5px; }
+.copy { font-size: 12px; }
+footer { font-size: 12px; }
+.badge { font-size: 10.5px; }
+.bubble .meta, .pin .meta { font-size: 11.5px; }
+.breadcrumb { font-size: 12.5px; }
+.profile small, .consent, .attach-name small, .pdf-no { font-size: 12px; }
+
+/* ---- the dashboard, so Start is within reach on a phone ---- */
+@media (max-width: 760px) {
+  .mode-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mode-card { padding: 14px; }
+  .mode-card h3 { margin-bottom: 6px; font-size: 15px; }
+  .mode-card p { min-height: 0; font-size: 12.5px; line-height: 1.5; }
+  .mode-icon { width: 38px; height: 38px; margin-bottom: 10px; }
+  .welcome h1 { font-size: 34px; }
+}
+
+/* ---- session title: tap to rename ---- */
+.title-btn { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.title-btn .icon { opacity: .45; font-size: .8em; }
+.title-btn:hover .icon, .title-btn:focus-visible .icon { opacity: .9; }
+.title-edit { width: 100%; font-size: 17px; font-weight: 600; }
+
+/* ---- searching inside every session ---- */
+.search-box { position: relative; flex: 1; min-width: 0; }
+.search-box > .icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #8e93a4; pointer-events: none; }
+.search-box .field { width: 100%; padding-left: 38px; }
+.found { margin: 6px 0 16px; padding: 12px; background: #121620; border: 1px solid #292e3b; border-radius: 14px; display: grid; gap: 8px; }
+.found-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.found-none { font-size: 13px; }
+.hit { display: grid; gap: 4px; width: 100%; padding: 10px 12px; background: #0e1119; border: 1px solid #232836; border-radius: 10px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hit:active, .hit:hover { border-color: #a991ff; }
+.hit-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.hit-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.hit-top small { flex: none; color: #8e93a4; font-size: 11.5px; }
+.hit-text { color: #aeb3c2; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.hit-text mark { background: rgba(169, 145, 255, .25); color: #e9e4ff; border-radius: 3px; padding: 0 2px; }
+.ask-all { justify-self: start; }
+.found-answer { padding: 12px; background: #0e1119; border: 1px solid #2f6b57; border-radius: 12px; font-size: 14px; line-height: 1.6; }
+.found-answer .meta { margin-bottom: 6px; color: #7be0b3; font-size: 11.5px; letter-spacing: 1.5px; font-weight: 700; }
+
+/* ---- skills ---- */
+.skills-panel { margin: 8px 0; padding: 14px; border: 1px solid rgba(128, 128, 160, .35); border-radius: 12px; background: #10131a; }
+.skills-panel h3 { margin: 0 0 6px; font-size: 17px; }
+.skills-panel p { margin: 0 0 10px; font-size: 13px; line-height: 1.55; opacity: .8; }
+.skills-panel textarea { width: 100%; min-height: 120px; box-sizing: border-box; resize: vertical; background: transparent; color: inherit; border: 1px solid rgba(128, 128, 160, .35); border-radius: 8px; padding: 10px; font: inherit; font-size: 14px; }
+.skills-limit { display: block; margin-top: 4px; color: #e9c46a; font-size: 12px; }
+.skills-files { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.skill-file { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #0e1119; border: 1px solid #232836; border-radius: 10px; font-size: 18px; color: #a991ff; }
+.skill-file.reading { color: inherit; }
+.skill-name { display: grid; flex: 1; min-width: 0; gap: 2px; color: #e6e7ee; }
+.skill-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.skill-name small { color: #8e93a4; font-size: 12px; }
+.skills-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+.primary-sm { padding: 9px 20px; background: #a991ff; border: 0; border-radius: 10px; color: #171321; font: inherit; font-weight: 600; cursor: pointer; }
+.primary-sm:disabled { opacity: .5; cursor: default; }
+
+/* ---- the bottom bar on a phone: four items must fit, whatever the width ---- */
+@media (max-width: 760px) {
+  .nav-item { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; padding: 8px 4px; font-size: 11.5px; line-height: 1.2; }
+  .nav-item .icon { font-size: 1.35em; }
+}
+
+/* ---- long session names wrap to two lines instead of being cut ---- */
+.session-head h2 { overflow: hidden; }
+.session-head .title-btn { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.session-head .title-btn .icon { display: inline; margin-left: 6px; vertical-align: -0.1em; }
+
+/* ---- the language picker stays inside the menu ---- */
+.menu-row { gap: 10px; }
+.lang-select { min-width: 0; max-width: 60%; }

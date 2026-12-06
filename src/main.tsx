@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import { applyTheme } from './lib/settings'
 import './style.css'
+import './polish.css' // last, so its rules win over the older stylesheets
 
 let saved = 'midnight'
 try { saved = localStorage.getItem('nova-theme') || 'midnight' } catch { /* storage blocked */ }
