@@ -5,6 +5,20 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { novaThemes } from './themes.plugin.mjs'
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        // The big libraries change rarely, so they are kept in their own files. After an update, a phone downloads only the
+        // app's own code again, and the libraries come from its cache.
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react'
+          if (id.includes('@supabase')) return 'vendor-supabase'
+          return undefined
+        }
+      }
+    }
+  },
   plugins: [
     novaThemes(),
     react(),
