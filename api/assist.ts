@@ -84,6 +84,23 @@ const SEARCH_RULE = ' You have Google Search for this question. Use it for curre
 // Search needs a Gemini 2.x model on free keys (Gemini 3 has no free search allowance). Change it with GEMINI_SEARCH_MODEL.
 const SEARCH_MODEL = process.env.GEMINI_SEARCH_MODEL || 'gemini-2.5-flash'
 
+// Maths, statistics and conversions are computed by running real code, not guessed. Only questions that look like that use it.
+const CALC_WORDS = /\b(calculate|compute|work out|evaluate|solve|simplif(y|ied)|integrat(e|ion)|differentiat(e|ion)|derivative|integral|equations?|matrix|matrices|determinant|eigen\w*|probabilit(y|ies)|percent(age)?s?|median|variance|standard deviation|std ?dev|correlation|regression|t-?test|chi-?square|anova|hypothesis test|confidence interval|z-?score|p-?value|quartiles?|outliers?|(mean|mode|average|sum|product|total) of|(find|calculate|compute) the (mean|mode|average|total)|(sample|population|arithmetic|geometric|weighted) mean|compound interest|simple interest|interest rate|loan|mortgage|amorti[sz]ation|npv|irr|roi|break-?even|convert|factorial|fibonacci|prime|gcd|lcm|how many (days|hours|minutes|weeks|months|years))\b/i
+const ARITHMETIC = /\d\s*[+\-*/^×÷]\s*\d|\d\s*%|\b(sqrt|log|ln|sin|cos|tan)\s*\(|\bsquare root\b/i
+export const needsCalc = (message: string) => CALC_WORDS.test(message) || ARITHMETIC.test(message)
+const CODE_RULE = ' You can run Python for this question. Use it for any arithmetic, statistics, conversion or number you are not completely sure of, instead of working it out in your head. Give the final answer clearly, with the key steps in a few lines. Never guess a number you can compute.'
+
+// Code execution needs a model that allows it on free keys. Change it with GEMINI_CODE_MODEL.
+const CODE_MODEL = process.env.GEMINI_CODE_MODEL || process.env.GEMINI_SEARCH_MODEL || 'gemini-2.5-flash'
+
+// The answer from a reply that may have run code: the words, or failing that, what the code printed.
+export function codeAnswer(data: any): string {
+  const parts: any[] = data?.candidates?.[0]?.content?.parts ?? []
+  const words = parts.map(p => p?.text ?? '').join('').trim()
+  if (words) return words
+  return parts.map(p => p?.codeExecutionResult?.output ?? '').join('\n').trim()
+}
+
 // Adds the source sites Google found, as a short line under a searched answer.
 function withSources(text: string, data: any): string {
   const chunks: any[] = data?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []
@@ -420,15 +437,16 @@ export default async function handler(req: any, res: any) {
     : [{ text }]
   const stop = new AbortController() // fired when a backup answers first, so Gemini stops working
   const wantsSearch = task === 'assist' && Boolean(apiKey) && !isCooling('gemini-search') && needsSearch(latestMessage)
-  const ask = (model: string, thinking: boolean, search = false) =>
+  const wantsCode = task === 'assist' && Boolean(apiKey) && !wantsSearch && !isCooling('gemini-code') && needsCalc(latestMessage)
+  const ask = (model: string, thinking: boolean, search = false, code = false) =>
     fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'x-goog-api-key': apiKey as string, 'content-type': 'application/json' },
       signal: anySignal([AbortSignal.timeout(limit), stop.signal]),
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: search ? system + SEARCH_RULE : system }] },
+        systemInstruction: { parts: [{ text: search ? system + SEARCH_RULE : code ? system + CODE_RULE : system }] },
         contents: [{ role: 'user', parts }],
-        ...(search ? { tools: [{ google_search: {} }] } : {}),
+        ...(search ? { tools: [{ google_search: {} }] } : code ? { tools: [{ code_execution: {} }] } : {}),
         generationConfig: { maxOutputTokens: cfg.tokens, ...(cfg.json ? { responseMimeType: 'application/json' } : {}), ...(thinking ? { thinkingConfig: { thinkingLevel: level } } : {}) }
       })
     })
@@ -452,6 +470,22 @@ export default async function handler(req: any, res: any) {
         }
       } catch (e: any) {
         console.log('assist search failed', e?.name, Date.now() - s0, 'ms')
+      }
+    }
+    if (wantsCode) {
+      const c0 = Date.now()
+      try {
+        const cr = await ask(CODE_MODEL, false, false, true)
+        console.log(`assist task=${task} model=${CODE_MODEL} code=true status=${cr.status} ms=${Date.now() - c0}`)
+        if (cr.ok) {
+          const cd: any = await cr.json().catch(() => ({}))
+          const answer = codeAnswer(cd)
+          if (answer) return { r: cr, data: cd, out: answer }
+        } else if (cr.status === 400 || cr.status === 403 || cr.status === 404) {
+          coolUntil['gemini-code'] = Date.now() + 30 * 60000 // this key or model does not allow code execution: stop trying for a while
+        }
+      } catch (e: any) {
+        console.log('assist code failed', e?.name, Date.now() - c0, 'ms')
       }
     }
     for (const m of models) {
