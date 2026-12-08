@@ -31,6 +31,7 @@ const PATHS = {
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" /></>,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8v.5" /></>,
   audio: <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" />,
+  globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.6 4 5.7 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.7-4-9s1.4-6.4 4-9z" /></>,
   trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
 } satisfies Record<string, ReactNode>
 
