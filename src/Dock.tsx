@@ -26,6 +26,8 @@ interface Props {
   onNoteChange: (v: string) => void
   onToggleListen: () => void
   onToggleAuto: () => void
+  web?: boolean // search the web for every question
+  onToggleWeb?: () => void
   onSummarize: () => unknown
   onToggleShare: () => unknown
   onToggleCapture: () => unknown
@@ -154,6 +156,11 @@ export default function Dock(p: Props) {
             <button className={`toggle ${p.auto ? 'on' : ''}`} role="switch" aria-checked={p.auto} onClick={p.onToggleAuto}>
               <span className="knob" />Auto
             </button>
+            {p.onToggleWeb && (
+              <button className={`toggle web-toggle ${p.web ? 'on' : ''}`} role="switch" aria-checked={Boolean(p.web)} onClick={p.onToggleWeb} title="Search the web for every question">
+                <Icon name="globe" />Web
+              </button>
+            )}
             {!p.auto && (
               <LoadButton className="ghost" loading={p.aiBusy} disabled={!p.hasNotes} onClick={p.onSummarize}>{!p.aiBusy && <Icon name="sparkles" />}{suggestLabel}</LoadButton>
             )}

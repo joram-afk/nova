@@ -95,3 +95,10 @@ footer { font-size: 12px; }
 /* ---- the language picker stays inside the menu ---- */
 .menu-row { gap: 10px; }
 .lang-select { min-width: 0; max-width: 60%; }
+
+/* ---- the Web switch beside Auto ---- */
+.toggle.web-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.toggle.web-toggle .icon { font-size: 1.1em; }
+.dock-row.sub { flex-wrap: nowrap; min-width: 0; gap: 6px; }
+.dock-row.sub .toggle { flex: 0 1 auto; padding: 8px 11px; white-space: nowrap; }
+@media (max-width: 420px) { .dock-row.sub .toggle { padding: 8px 9px; gap: 6px; } .dock-row.sub .toggle .knob { width: 24px; } .dock-row.sub .toggle.on .knob::after { left: 11px; } }
