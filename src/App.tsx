@@ -148,10 +148,6 @@ function App() {
   const [interim, setInterim] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
   const [auto, setAuto] = useState(true)
-  // Web: NOVA searches the web for every question. Off, it still searches by itself when a question needs current facts.
-  const [web, setWebState] = useState(() => { try { return localStorage.getItem('nova.web') === '1' } catch { return false } })
-  const webRef = useRef(web)
-  const toggleWeb = () => { const next = !webRef.current; webRef.current = next; setWebState(next); try { localStorage.setItem('nova.web', next ? '1' : '0') } catch { /* storage blocked */ }; flash(next ? 'NOVA will search the web for every question.' : 'NOVA will search only when a question needs current facts.') }
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState('')
   const [importTitle, setImportTitle] = useState('')
@@ -1107,7 +1103,7 @@ function App() {
     const r = await fetch('/api/assist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-      body: JSON.stringify({ mode: m, notes: list, full, style: settingsRef.current.style, web: !full && webRef.current })
+      body: JSON.stringify({ mode: m, notes: list, full, style: settingsRef.current.style })
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || 'AI request failed')
@@ -1482,8 +1478,6 @@ function App() {
               onNoteChange={setNoteText}
               onToggleListen={listening ? stopListening : startListening}
               onToggleAuto={() => setAuto(!auto)}
-              web={web}
-              onToggleWeb={toggleWeb}
               onSummarize={askNova}
               onToggleShare={sharing ? stopShare : startShare}
               onToggleCapture={capturing ? stopCapture : startCapture}
