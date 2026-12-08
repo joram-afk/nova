@@ -1,6 +1,6 @@
 // Vercel serverless function: keeps the AI keys on the server.
 export const config = { maxDuration: 60 }
-
+declare const process: { env: Record<string, string | undefined> }
 // ---------------------------------------------------------------------------------------------
 // Prompts
 // ------------------------------------------------------------------------------------------
