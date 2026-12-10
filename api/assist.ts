@@ -1,6 +1,6 @@
 // Vercel serverless function: keeps the AI keys on the server.
 export const config = { maxDuration: 60 }
-declare const process: { env: Record<string, string | undefined> } // tells the Vercel build that process.env exists
+declare const process: { env: Record<string, string | undefined> }
 // ---------------------------------------------------------------------------------------------
 // Prompts
 // ------------------------------------------------------------------------------------------
@@ -77,12 +77,105 @@ const MEMORY_RULE =
   ' Lines starting with NOVA SAID are your own earlier replies in this conversation. They are memory only. Use them when the user asks about them or follows up on them (for example "explain that", "shorter", "what did you mean", "give an example"). Otherwise ignore them. Never repeat, recap or summarize them unless the user asks. Lines starting with FILE EXCERPT are passages from long files the user shared, picked for the latest question: use them to answer, quote them when useful, and say so if they do not contain the answer. Always answer the latest HEARD, USER NOTE or ON SCREEN line. If the very last line is one of your own replies, the user asked again: answer the most recent HEARD or USER NOTE line afresh, with something new or clearer, not the same wording.'
 
 // Live facts (news, prices, scores, current office holders) need a search. Only questions that look like that use it.
-const SEARCH_HINT = /\b(today|tonight|yesterday|tomorrow|right now|currently|latest|recent(ly)?|news|headlines?|breaking|this (week|month|year|weekend)|last (week|month|night)|20(2[4-9]|3\d)|price of|prices|exchange rate|stock|share price|score|fixtures?|standings|weather|forecast|who is the (current |new )?(president|prime minister|ceo|governor|mayor|minister|king|queen|champion|coach)|who won|just (released|launched|announced)|trending|election results?|inflation rate|interest rate|bitcoin|nse|kes)\b/i
-const needsSearch = (message: string) => SEARCH_HINT.test(message)
+const SEARCH_HINT = /\b(today|tonight|yesterday|tomorrow|right now|currently|latest|recent(ly)?|news|headlines?|breaking|this (week|month|year|weekend)|last (week|month|night)|20(2[4-9]|3\d)|price of|prices|exchange rate|stock|share price|score|fixtures?|standings|weather|forecast|who is the (current |new )?(president|prime minister|ceo|governor|mayor|minister|king|queen|champion|coach)|who won|just (released|launched|announced)|trending|election results?|inflation rate|interest rate|bitcoin|nse|kes|release date|when (is|does|will|did) (the|it|they)|opening hours|open now|new version|(is|are) .{2,40} still|does .{2,40} (still )?exist|update on|schedule for|results? (of|for)|live (score|stream)|transfer news|how much (is|are|does|do) .{2,40}(cost|worth)|trending)\b/i
+export const needsSearch = (message: string) => SEARCH_HINT.test(message)
 const SEARCH_RULE = ' You have Google Search for this question. Use it for current facts. Answer directly, and name the main source sites briefly. If the results are unclear or conflict, say so.'
 
 // Search needs a Gemini 2.x model on free keys (Gemini 3 has no free search allowance). Change it with GEMINI_SEARCH_MODEL.
 const SEARCH_MODEL = process.env.GEMINI_SEARCH_MODEL || 'gemini-2.5-flash'
+
+// ---------- searching the web ----------
+// With a TAVILY_API_KEY (free: 1,000 searches a month) NOVA searches the web itself and gives the results to whichever AI answers,
+// so it works with every model. Without one it uses Google News and Wikipedia, which need no key. Gemini's own Google Search
+// is tried when it is allowed.
+export interface WebHit { title: string; url: string; snippet: string; date?: string }
+const WEB_REGION = (process.env.NOVA_REGION || 'KE').toUpperCase().slice(0, 2)
+const NEWSY = /\b(news|headlines?|breaking|today|tonight|yesterday|latest|just|live|score|match|fixtures?|election|results?|price|stock|rate|bitcoin|weather|forecast|announce\w*|launch\w*)\b/i
+
+export const domainOf = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
+const clip = (t: string, n: number) => { const x = String(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).trimEnd() + '…' : x }
+const decode = (t: string) => t.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
+
+export function parseTavily(data: any): WebHit[] {
+  const rows: any[] = Array.isArray(data?.results) ? data.results : []
+  return rows.filter(r => r && typeof r.url === 'string' && /^https?:/.test(r.url)).slice(0, 6)
+    .map(r => ({ title: clip(String(r.title ?? domainOf(r.url)), 140), url: r.url, snippet: clip(String(r.content ?? ''), 600), date: typeof r.published_date === 'string' ? r.published_date.slice(0, 16) : undefined }))
+}
+
+// Google News search as an RSS feed: headlines with their source and date.
+export function parseNewsRss(xml: string): WebHit[] {
+  const out: WebHit[] = []
+  for (const m of String(xml).matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const item = m[1]
+    const pick = (tag: string) => decode((new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`).exec(item)?.[1] ?? '').replace(/<!\[CDATA\[|\]\]>/g, '')).trim()
+    const title = pick('title'), link = pick('link'), source = pick('source'), pub = pick('pubDate')
+    if (!title || !/^https?:/.test(link)) continue
+    out.push({ title: clip(title, 160), url: link, snippet: source ? `Reported by ${source}.` : '', date: pub ? pub.slice(0, 16) : undefined })
+    if (out.length >= 6) break
+  }
+  return out
+}
+
+// Wikipedia's search with a short opening paragraph for each page. Good for facts, not for breaking news.
+export function parseWikipedia(data: any): WebHit[] {
+  const pages: any[] = Object.values(data?.query?.pages ?? {})
+  return pages.sort((a, b) => (a.index ?? 9) - (b.index ?? 9)).filter(p => p?.title && p?.extract).slice(0, 3)
+    .map(p => ({ title: String(p.title), url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`, snippet: clip(String(p.extract), 600) }))
+}
+
+const webCache = new Map<string, { at: number; hits: WebHit[] }>()
+const WEB_CACHE_MS = 10 * 60 * 1000
+
+async function getJson(url: string, init: RequestInit = {}): Promise<any> {
+  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(7000) })
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  return r.json()
+}
+
+// The results for a question. Never throws: an empty list means the web could not be searched right now.
+export async function webSearch(query: string): Promise<WebHit[]> {
+  const q = query.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 300)
+  if (q.length < 3) return []
+  const hit = webCache.get(q.toLowerCase())
+  if (hit && Date.now() - hit.at < WEB_CACHE_MS) return hit.hits
+  const news = NEWSY.test(q)
+  let hits: WebHit[] = []
+  const key = process.env.TAVILY_API_KEY
+  if (key && !isCooling('tavily')) {
+    try {
+      const d = await getJson('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        body: JSON.stringify({ query: q, search_depth: 'basic', max_results: 5, topic: news ? 'news' : 'general', include_answer: false }) })
+      hits = parseTavily(d)
+    } catch (e: any) {
+      console.log('assist web tavily failed', e?.message)
+      if (/429|432|433|401|403/.test(String(e?.message))) coolUntil.tavily = Date.now() + 30 * 60000 // out of credits or a bad key: stop for a while
+    }
+  }
+  if (!hits.length) { // no key, or it failed: the free sources
+    const enc = encodeURIComponent(q)
+    const jobs: Promise<WebHit[]>[] = []
+    if (news) jobs.push(fetch(`https://news.google.com/rss/search?q=${enc}&hl=en-${WEB_REGION}&gl=${WEB_REGION}&ceid=${WEB_REGION}:en`, { signal: AbortSignal.timeout(7000) }).then(r => r.ok ? r.text() : '').then(parseNewsRss).catch(() => []))
+    jobs.push(getJson(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${enc}&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exchars=600&format=json&origin=*`).then(parseWikipedia).catch(() => []))
+    hits = (await Promise.all(jobs)).flat().slice(0, 8)
+  }
+  if (hits.length) webCache.set(q.toLowerCase(), { at: Date.now(), hits })
+  if (webCache.size > 200) webCache.delete(webCache.keys().next().value as string)
+  return hits
+}
+
+// The part of the prompt that carries the results.
+export function webBlock(hits: WebHit[], today: string): string {
+  const rows = hits.map((h, i) => `[${i + 1}] ${h.title} (${[domainOf(h.url), h.date].filter(Boolean).join(', ')})${h.snippet ? '\n' + h.snippet : ''}`).join('\n\n')
+  return `\n\nWEB RESULTS, fetched just now.${today} Use them for anything current, and prefer them over your memory when they disagree. Name the source site briefly in your answer, for example "(Reuters)". If they do not contain the answer, say so plainly instead of guessing.\n\n${rows}`
+}
+
+// Links to the sites used, added under the answer.
+export function sourcesLine(hits: WebHit[]): string {
+  const seen = new Set<string>()
+  const links: string[] = []
+  for (const h of hits) { const d = domainOf(h.url); if (d && !seen.has(d)) { seen.add(d); links.push(`[${d}](${h.url})`) } if (links.length >= 4) break }
+  return links.length ? `\n\nSources: ${links.join(' · ')}` : ''
+}
 
 // Maths, statistics and conversions are computed by running real code, not guessed. Only questions that look like that use it.
 const CALC_WORDS = /\b(calculate|compute|work out|evaluate|solve|simplif(y|ied)|integrat(e|ion)|differentiat(e|ion)|derivative|integral|equations?|matrix|matrices|determinant|eigen\w*|probabilit(y|ies)|percent(age)?s?|median|variance|standard deviation|std ?dev|correlation|regression|t-?test|chi-?square|anova|hypothesis test|confidence interval|z-?score|p-?value|quartiles?|outliers?|(mean|mode|average|sum|product|total) of|(find|calculate|compute) the (mean|mode|average|total)|(sample|population|arithmetic|geometric|weighted) mean|compound interest|simple interest|interest rate|loan|mortgage|amorti[sz]ation|npv|irr|roi|break-?even|convert|factorial|fibonacci|prime|gcd|lcm|how many (days|hours|minutes|weeks|months|years))\b/i
@@ -418,7 +511,7 @@ export default async function handler(req: any, res: any) {
   // Study material: a quiz or flashcards. The prompt asks for the number of items the app requested.
   const studyKind = body?.kind === 'cards' ? 'cards' : 'quiz'
   const studyCount = Math.min(20, Math.max(3, Math.round(Number(body?.count)) || (studyKind === 'cards' ? 12 : 8)))
-  const system = task === 'study'
+  let system = task === 'study'
     ? (studyKind === 'cards' ? STUDY_CARDS(studyCount) : STUDY_QUIZ(studyCount))
     : cfg.system(mode, style, context, today) + langHint + (task === 'file' && section ? SECTION_RULE(section.i, section.n) : '') + (task === 'file' && isDigest ? DIGEST_RULE : '')
 
@@ -436,8 +529,24 @@ export default async function handler(req: any, res: any) {
     : task === 'image' ? [{ inlineData: { mimeType: 'image/jpeg', data: image } }, { text: text.trim() ? `Conversation so far (context only):\n${text}\n\nNow answer the image.` : 'Answer this image.' }]
     : [{ text }]
   const stop = new AbortController() // fired when a backup answers first, so Gemini stops working
-  const wantsSearch = task === 'assist' && Boolean(apiKey) && !isCooling('gemini-search') && needsSearch(latestMessage)
+  // Web: the question needs current facts, or the user switched Web on. With a Tavily key the results come first and go to every model.
+  const forceWeb = body?.web === true
+  const wantsWeb = task === 'assist' && (forceWeb || needsSearch(latestMessage))
+  const webQuery = latestMessage.split(/\n/)[0].trim().split(/\s+/).length < 5 && notes.filter(n => n.kind !== 'ai' && !isContext(n)).length > 1
+    ? notes.filter(n => n.kind !== 'ai' && !isContext(n)).slice(-2).map(n => n.content).join(' ') // a short follow-up: the question before it gives the topic
+    : latestMessage
+  let webHits: WebHit[] = []
+  let webTried = false
+  const addWeb = async () => {
+    if (webTried) return
+    webTried = true
+    webHits = await webSearch(webQuery)
+    if (webHits.length) system += webBlock(webHits, today)
+  }
+  if (wantsWeb && process.env.TAVILY_API_KEY) await addWeb()
+  const wantsSearch = wantsWeb && !webHits.length && Boolean(apiKey) && !isCooling('gemini-search')
   const wantsCode = task === 'assist' && Boolean(apiKey) && !wantsSearch && !isCooling('gemini-code') && needsCalc(latestMessage)
+  if (wantsWeb && !webTried && !wantsSearch) await addWeb() // Gemini's search is not available right now: the free web sources
   const ask = (model: string, thinking: boolean, search = false, code = false) =>
     fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
@@ -472,6 +581,7 @@ export default async function handler(req: any, res: any) {
         console.log('assist search failed', e?.name, Date.now() - s0, 'ms')
       }
     }
+    if (wantsSearch && !webTried) await addWeb() // Gemini's search did not answer: use the free web sources instead
     if (wantsCode) {
       const c0 = Date.now()
       try {
@@ -516,9 +626,10 @@ export default async function handler(req: any, res: any) {
   const geminiCooling = canBackup && isCooling('gemini')
 
   // If Gemini hit its limit a moment ago, go straight to the backups and keep Gemini as the last resort.
+  if (geminiCooling && wantsWeb && !webTried) await addWeb() // the backups cannot search, so they are given the results
   if (geminiCooling) {
     const alt = await runBackups()
-    if (alt) return res.status(200).json({ text: alt.text, via: alt.via })
+    if (alt) return res.status(200).json({ text: alt.text + sourcesLine(webHits), via: alt.via })
   }
 
   // Live answers: if Gemini has not replied after a few seconds, ask a backup provider as well and use whichever
@@ -559,12 +670,12 @@ export default async function handler(req: any, res: any) {
   }
 
   if (g.r?.status === 429) coolUntil.gemini = Date.now() + 120000
-  if (hit) return res.status(200).json({ text: hit.text, via: hit.via })
+  if (hit) return res.status(200).json({ text: hit.text + sourcesLine(webHits), via: hit.via })
 
   // Gemini is out of quota, too slow or failing: try the other free providers in order.
   if (canBackup && !backupsTried) {
     const alt = await runBackups()
-    if (alt) return res.status(200).json({ text: alt.text, via: alt.via })
+    if (alt) return res.status(200).json({ text: alt.text + sourcesLine(webHits), via: alt.via })
   }
 
   if (!g.r) return res.status(apiKey ? 504 : 502).json({ error: apiKey ? 'The AI took too long to answer. Please try again.' : 'No AI provider could answer this. Try again shortly.' })
