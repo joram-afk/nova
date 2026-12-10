@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Session as AuthSession } from '@supabase/supabase-js'
 import { supabase, configured } from './lib/supabase'
+import { assistFetch } from './lib/assist'
 import Auth from './Auth'
 import { SR, speechSupported } from './lib/speech'
 import { downsample, encodeWav, joinChunks, peakLevel } from './lib/audio'
@@ -148,10 +149,6 @@ function App() {
   const [interim, setInterim] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
   const [auto, setAuto] = useState(true)
-  // Web: NOVA searches the web for every question. Off, it still searches by itself when a question needs current facts.
-  const [web, setWebState] = useState(() => { try { return localStorage.getItem('nova.web') === '1' } catch { return false } })
-  const webRef = useRef(web)
-  const toggleWeb = () => { const next = !webRef.current; webRef.current = next; setWebState(next); try { localStorage.setItem('nova.web', next ? '1' : '0') } catch { /* storage blocked */ }; flash(next ? 'NOVA will search the web for every question.' : 'NOVA will search only when a question needs current facts.') }
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState('')
   const [importTitle, setImportTitle] = useState('')
@@ -804,11 +801,7 @@ function App() {
   // One call to the AI server, returning its text.
   async function postAssist(body: Record<string, unknown>): Promise<string> {
     const { data: s } = await supabase.auth.getSession()
-    const r = await fetch('/api/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-      body: JSON.stringify(body)
-    })
+    const r = await assistFetch(body)
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || 'NOVA loaded the file but could not answer yet. You can still ask about it.')
     return String(j.text ?? '').trim()
@@ -893,11 +886,7 @@ function App() {
             notes: [...notesRef.current.slice(-12).map(n => ({ kind: n.kind, content: n.content })), ...buildContext({ prep: '', lang: langRef.current, quick: null, skills: skillsFor(recentQuery()) })]
           }
         : { mode: a.mode, image: b64 }
-      const r = await fetch('/api/assist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-        body: JSON.stringify(body)
-      })
+      const r = await assistFetch(body)
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.error || 'Could not read the image')
       const text = String(j.text ?? '').trim()
@@ -999,11 +988,7 @@ function App() {
       })
       if (!b64 || b64.length > 4000000) return
       const { data: s } = await supabase.auth.getSession()
-      const r = await fetch('/api/assist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-        body: JSON.stringify({ task: 'transcribe', mode: a.mode, audio: b64, mime: blob.type, lang: langRef.current })
-      })
+      const r = await assistFetch({ task: 'transcribe', mode: a.mode, audio: b64, mime: blob.type, lang: langRef.current })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.error || 'Could not turn the meeting audio into text')
       const text = String(j.text ?? '').trim()
@@ -1031,11 +1016,7 @@ function App() {
     const docs = await bigDocs()
     const samples = docs.map(d => ({ kind: 'screen', content: `[File sample: ${d.name}]\n${sampleEvenly(d.text, Math.floor(40000 / docs.length))}` }))
     const { data: s } = await supabase.auth.getSession()
-    const r = await fetch('/api/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-      body: JSON.stringify({ task: 'study', kind, count, mode: a.mode, notes: [...notesRef.current.map(n => ({ kind: n.kind, content: n.content })), ...samples] })
-    })
+    const r = await assistFetch({ task: 'study', kind, count, mode: a.mode, notes: [...notesRef.current.map(n => ({ kind: n.kind, content: n.content })), ...samples] })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || 'Could not make study material. Try again.')
     return String(j.text ?? '')
@@ -1049,11 +1030,7 @@ function App() {
     learnedRef.current.add(s.id)
     try {
       const { data: sess } = await supabase.auth.getSession()
-      const r = await fetch('/api/assist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sess.session?.access_token ?? ''}` },
-        body: JSON.stringify({ mode: s.mode, learn: true, notes: usable.map(n => ({ kind: n.kind, content: n.content })) })
-      })
+      const r = await assistFetch({ mode: s.mode, learn: true, notes: usable.map(n => ({ kind: n.kind, content: n.content })) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) { if (force) setError(j.error || 'Could not learn from this session'); return }
       let facts: unknown = []
@@ -1104,11 +1081,7 @@ function App() {
   }
   async function requestAi(m: Mode, list: { kind: string; content: string }[], full = false): Promise<string> {
     const { data: s } = await supabase.auth.getSession()
-    const r = await fetch('/api/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-      body: JSON.stringify({ mode: m, notes: list, full, style: settingsRef.current.style, web: !full && webRef.current })
-    })
+    const r = await assistFetch({ mode: m, notes: list, full, style: settingsRef.current.style })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || 'AI request failed')
     return j.text as string
@@ -1482,8 +1455,6 @@ function App() {
               onNoteChange={setNoteText}
               onToggleListen={listening ? stopListening : startListening}
               onToggleAuto={() => setAuto(!auto)}
-              web={web}
-              onToggleWeb={toggleWeb}
               onSummarize={askNova}
               onToggleShare={sharing ? stopShare : startShare}
               onToggleCapture={capturing ? stopCapture : startCapture}
