@@ -8,7 +8,7 @@ const status = (code: number, error = 'oops') => ({ ok: false, status: code, jso
 const payload = { task: 'assist' as const, mode: 'Meeting' as const, notes: [{ kind: 'note', content: 'hello' }] }
 
 describe('asking the server', () => {
-  beforeEach(() => { retry.ms = 0 })
+  beforeEach(() => { retry.ms = 0; retry.pingAfter = 40; retry.pingTimeout = 30; retry.hardLimit = 2000 })
   afterEach(() => vi.unstubAllGlobals())
 
   it('sends the question with the sign-in token and returns the answer', async () => {
@@ -45,5 +45,35 @@ describe('asking the server', () => {
   it('uses the fallback message when the server sends none', async () => {
     vi.stubGlobal('fetch', async () => ({ ok: false, status: 500, json: async () => { throw new Error('not json') } }))
     await expect(callAssist(payload, 'AI request failed')).rejects.toThrow('AI request failed')
+  })
+
+  // A connection that is dead does not fail, it just never answers. These tests stand in for that.
+  const hang = (init: any) => new Promise<never>((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+
+  it('notices a dead connection, stops waiting, tries again, and says so in plain words', async () => {
+    const seen: string[] = []
+    vi.stubGlobal('fetch', (url: string, init: any) => { seen.push(init.method); return hang(init) }) // nothing ever comes back, not even the check
+    await expect(callAssist(payload)).rejects.toThrow('NOVA could not reach its server. Check your internet connection and try again.')
+    expect(seen.filter(m => m === 'POST').length).toBe(2) // asked, gave up, asked once more
+    expect(seen.filter(m => m === 'GET').length).toBe(2) // and checked the server each time
+  })
+  it('a dead connection that comes back on the second try gives the answer', async () => {
+    let posts = 0
+    vi.stubGlobal('fetch', (_url: string, init: any) => {
+      if (init.method === 'GET') return hang(init)
+      return ++posts === 1 ? hang(init) : Promise.resolve(ok('Got through'))
+    })
+    expect(await callAssist(payload)).toBe('Got through')
+    expect(posts).toBe(2)
+  })
+  it('a slow answer is not cut short when the server can be reached', async () => {
+    let posts = 0
+    vi.stubGlobal('fetch', (_url: string, init: any) => {
+      if (init.method === 'GET') return Promise.resolve(status(405, 'POST only')) // reachable: any reply counts
+      posts++
+      return new Promise(resolve => setTimeout(() => resolve(ok('Slow but fine')), 150)) // slower than the check
+    })
+    expect(await callAssist(payload)).toBe('Slow but fine')
+    expect(posts).toBe(1) // never asked twice, so no allowance is spent twice
   })
 })
