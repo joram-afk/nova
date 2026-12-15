@@ -70,4 +70,60 @@ describe('the server answering a question that needs the web', () => {
     expect(gem.body.systemInstruction.parts[0].text).toContain('VAT stays at 16 percent - Nation')
     expect(r.body.text).toContain('Sources:')
   })
+
+  it('always tells the AI it can use the web, so it never says its model cannot', async () => {
+    script('down')
+    await run({ mode: 'Meeting', notes: [{ kind: 'note', content: 'can you search the web?' }] })
+    const gem = seen.find(s => s.url.includes('generativelanguage'))!
+    expect(gem.body.systemInstruction.parts[0].text).toContain('Never say that your model cannot search the web.')
+  })
+  it('when every source fails, the AI is told so and says it plainly', async () => {
+    process.env.TAVILY_API_KEY = 'tvly-test'
+    script('down') // Tavily, Google News and Wikipedia all fail
+    vi.stubGlobal('fetch', async (url: string, init: any = {}) => {
+      let b: any = null; try { b = init.body ? JSON.parse(init.body) : null } catch { /* not json */ }
+      seen.push({ url, body: b })
+      if (url.includes('/auth/v1/user')) return json({ id: 'u1', user_metadata: {} })
+      if (url.includes('generativelanguage.googleapis.com')) return b?.tools ? json({ error: { message: 'search not allowed' } }, 400) : geminiReply('Live search is not available right now.')
+      return json({}, 500)
+    })
+    const r = await run({ mode: 'Meeting', web: true, notes: [{ kind: 'note', content: 'what is the latest news in Kenya' }] })
+    expect(r.status).toBe(200)
+    const lastGemini = [...seen].reverse().find(s => s.url.includes('generativelanguage') && !s.body.tools)!
+    expect(lastGemini.body.systemInstruction.parts[0].text).toContain('A web search was attempted for this question but the sources did not answer.')
+    expect(r.body.text).not.toContain('Sources:')
+  })
+  it('the check page reports each source, and keeps paid checks off without the secret', async () => {
+    script('free')
+    const out: { status: number; body: any } = { status: 0, body: null }
+    const res: any = { status(c: number) { out.status = c; return res }, json(b: any) { out.body = b; return res } }
+    await handler({ method: 'GET', query: { diag: 'search' }, headers: {} }, res)
+    expect(out.status).toBe(200)
+    expect(out.body.googleNews).toMatchObject({ ok: true, results: 1, first: 'VAT stays at 16 percent - Nation' })
+    expect(out.body.wikipedia.ok).toBe(false) // the script returns nothing for Wikipedia here
+    expect(out.body.tavilyKey).toBe(false)
+    expect(out.body.deepChecks).toMatch(/^off/)
+    expect(out.body.tavily).toBeUndefined()
+    expect(out.body.geminiGoogleSearch).toBeUndefined()
+    expect(seen.some(s => s.url.includes('api.tavily.com') || s.url.includes('generativelanguage'))).toBe(false) // nothing that costs quota
+  })
+  it('with the secret, the check also tries Tavily and Gemini search', async () => {
+    process.env.TAVILY_API_KEY = 'tvly-test'; process.env.NOVA_DIAG_TOKEN = 'letmein'
+    script('tavily')
+    const out: { body: any } = { body: null }
+    const res: any = { status() { return res }, json(b: any) { out.body = b; return res } }
+    await handler({ method: 'GET', query: { diag: 'search', token: 'letmein' }, headers: {} }, res)
+    expect(out.body.deepChecks).toBe('on')
+    expect(out.body.tavily).toMatchObject({ ok: true, results: 1 })
+    expect(out.body.geminiGoogleSearch).toMatchObject({ ok: true, status: 200 })
+    delete process.env.NOVA_DIAG_TOKEN
+    const wrong: { body: any } = { body: null }
+    await handler({ method: 'GET', query: { diag: 'search', token: 'nope' }, headers: {} }, { status() { return this }, json(b: any) { wrong.body = b; return this } } as any)
+    expect(wrong.body.tavily).toBeUndefined()
+  })
+  it('a plain GET is still refused', async () => {
+    const out: { status: number } = { status: 0 }
+    await handler({ method: 'GET', query: {}, headers: {} }, { status(c: number) { out.status = c; return this }, json() { return this } } as any)
+    expect(out.status).toBe(405)
+  })
 })
