@@ -24,6 +24,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png'], // kept for offline use, so the icon shows even without a connection
       manifest: {
         name: 'NOVA COPILOT',
         short_name: 'NOVA',
