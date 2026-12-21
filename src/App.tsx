@@ -152,7 +152,7 @@ function App() {
   // Web: NOVA searches the web for every question. Off, it still searches by itself when a question needs current facts.
   const [web, setWebState] = useState(() => { try { return localStorage.getItem('nova.web') === '1' } catch { return false } })
   const webRef = useRef(web)
-  const toggleWeb = () => { const next = !webRef.current; webRef.current = next; setWebState(next); try { localStorage.setItem('nova.web', next ? '1' : '0') } catch { /* storage blocked */ }; flash(next ? 'NOVA will search the web for every question.' : 'NOVA will search only when a question needs current facts.') }
+  const toggleWeb = () => { const next = !webRef.current; webRef.current = next; setWebState(next); try { localStorage.setItem('nova.web', next ? '1' : '0') } catch { /* storage blocked */ }; flash(next ? 'Websearch is on.' : 'websearch is off.') }
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState('')
   const [importTitle, setImportTitle] = useState('')
