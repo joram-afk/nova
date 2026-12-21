@@ -645,7 +645,7 @@ function App() {
     watchRef.current = newWatch()
     track.addEventListener('ended', () => {
       if (streamRef.current !== stream) return // an older share that was replaced
-      stopShare(); setNotice('The shared window was closed, so NOVA stopped watching it.'); setTimeout(() => setNotice(''), 7000)
+      stopShare(); setNotice('The shared window was closed.'); setTimeout(() => setNotice(''), 7000)
     })
     const label = (track.label || '').replace(/^(screen|window):\d+:\d+$/i, '').trim()
     const surface = (track.getSettings() as { displaySurface?: string }).displaySurface
@@ -952,7 +952,7 @@ function App() {
       stream.getVideoTracks()[0]?.addEventListener('ended', stopCapture)
       setCapturing(true)
       recordChunk(audioStream)
-    } catch { setError('Meeting audio sharing was cancelled or is not available in this browser.') }
+    } catch { setError('Meeting audio sharing was cancelled.') }
   }
   function recordChunk(audioStream: MediaStream) {
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
@@ -1168,7 +1168,7 @@ function App() {
   const emptyHint = active ? (
     <>Tap <strong>Listen</strong> and start talking.<br />NOVA writes down what it hears and offers {active.mode === 'Meeting' ? 'summaries' : 'answer ideas'} as you go.</>
   ) : null
-  const thinkingLabel = active?.mode === 'Meeting' ? 'NOVA is summarizing' : 'NOVA is thinking'
+  const thinkingLabel = active?.mode === 'Meeting' ? 'One moment...' : 'NOVA is thinking'
   const quickRow = (
     <div className="quick-row">
       {QUICK_KEYS.map(k => <button key={k} disabled={aiBusy} onClick={() => void askQuick(k)}>{QUICK[k].label}</button>)}
