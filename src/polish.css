@@ -96,6 +96,9 @@ footer { font-size: 12px; }
 .menu-row { gap: 10px; }
 .lang-select { min-width: 0; max-width: 60%; }
 
+/* ---- the label and Edit/Copy on a short message no longer run together ("YOUR NOTEEDIT") ---- */
+.bubble .meta { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+
 /* ---- the Web switch beside Auto ---- */
 .toggle.web-toggle { display: inline-flex; align-items: center; gap: 6px; }
 .toggle.web-toggle .icon { font-size: 1.1em; }
