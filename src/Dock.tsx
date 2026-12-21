@@ -118,7 +118,7 @@ export default function Dock(p: Props) {
           className="chatbox-input"
           rows={1}
           enterKeyHint="send"
-          placeholder={p.attachments.length > 0 ? 'Add a message, or just press send…' : p.mode === 'Meeting' ? 'Add a note, or send to summarize…' : 'Type a question or note…'}
+          placeholder={p.attachments.length > 0 ? 'Add a message, or just press send…' : p.mode === 'Meeting' ? 'Feel free to ask anything' : 'Ask me…'}
           value={p.noteText}
           onChange={e => p.onNoteChange(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void p.onSend() } }}
