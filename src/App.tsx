@@ -163,7 +163,7 @@ function App() {
   const [shareWhole, setShareWhole] = useState(false) // the whole screen is shared, so NOVA could read its own window
   const [snip, setSnip] = useState<{ url: string; width: number; height: number } | null>(null)
   const [readBusy, setReadBusy] = useState(false)
-  const [readLabel, setReadLabel] = useState('NOVA is reading the image')
+  const [readLabel, setReadLabel] = useState('Analyzing the image,please wait...')
   const [recovery, setRecovery] = useState(false)
   const [capturing, setCapturing] = useState(false)
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
@@ -1224,7 +1224,7 @@ function App() {
         </div>
       ) : (
         <div className={`bubble ${n.kind}`} key={n.id}>
-          <div className="meta">{n.kind === 'transcript' ? 'Heard' : 'Your note'}{n.kind === 'note' && <button className="copy" onClick={() => setEditingId(n.id)}>Edit</button>}</div>{n.content}
+          <div className="meta">{n.kind === 'transcript' ? 'Heard' : 'Your note'}{n.kind === 'note' && <button className="copy icon-only" aria-label="Edit message" title="Edit" onClick={() => setEditingId(n.id)}><Icon name="pencil" size="1.1em" /></button>
         </div>
       ))}
       {interim && <div className="bubble transcript live"><div className="meta">Listening…</div>{interim}</div>}
