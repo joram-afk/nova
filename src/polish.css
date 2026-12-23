@@ -97,7 +97,8 @@ footer { font-size: 12px; }
 .lang-select { min-width: 0; max-width: 60%; }
 
 /* ---- the label and Edit/Copy on a short message no longer run together ("YOUR NOTEEDIT") ---- */
-.bubble .meta { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.copy.icon-only { float: none; display: inline-flex; align-items: center; justify-content: center; padding: 4px 6px; margin: -4px -6px -4px 0; font-size: 15px; line-height: 1; border-radius: 6px; cursor: pointer; }
+.copy.icon-only:hover, .copy.icon-only:focus-visible { background: rgba(126, 226, 168, .14); outline: none; }
 
 /* ---- the Web switch beside Auto ---- */
 .toggle.web-toggle { display: inline-flex; align-items: center; gap: 6px; }
