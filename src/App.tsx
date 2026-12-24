@@ -1224,7 +1224,7 @@ function App() {
         </div>
       ) : (
         <div className={`bubble ${n.kind}`} key={n.id}>
-          <div className="meta">{n.kind === 'transcript' ? 'Heard' : 'Your note'}{n.kind === 'note' && <button className="copy icon-only" aria-label="Edit message" title="Edit" onClick={() => setEditingId(n.id)}><Icon name="pencil" size="1.1em" /></button>
+          <div className="meta">{n.kind === 'transcript' ? 'Heard' : 'Your note'}{n.kind === 'note' && <button className="copy icon-only" aria-label="Edit message" title="Edit" onClick={() => setEditingId(n.id)}><Icon name="pencil" size="1.1em" /></button>}</div>{n.content}
         </div>
       ))}
       {interim && <div className="bubble transcript live"><div className="meta">Listening…</div>{interim}</div>}
