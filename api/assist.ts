@@ -124,6 +124,54 @@ export function parseWikipedia(data: any): WebHit[] {
     .map(p => ({ title: String(p.title), url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`, snippet: clip(String(p.extract), 600) }))
 }
 
+// ---------- turning a chat message into a good search ----------
+const SITES: [RegExp, string][] = [
+  [/\bbbc\b/i, 'bbc.com'], [/\bcnn\b/i, 'cnn.com'], [/\bal[ -]?jazeera\b/i, 'aljazeera.com'], [/\breuters\b/i, 'reuters.com'],
+  [/\bcitizen (digital|tv)\b/i, 'citizen.digital'], [/\bnation\.africa\b|\bdaily nation\b/i, 'nation.africa'], [/\bstandard media\b|\bthe standard\b/i, 'standardmedia.co.ke']
+]
+// These publish their own live headline feeds, which are more reliable than searching.
+const FEEDS: Record<string, Record<string, string>> = {
+  'bbc.com': { '': 'https://feeds.bbci.co.uk/news/rss.xml', world: 'https://feeds.bbci.co.uk/news/world/rss.xml', africa: 'https://feeds.bbci.co.uk/news/world/africa/rss.xml', business: 'https://feeds.bbci.co.uk/news/business/rss.xml', technology: 'https://feeds.bbci.co.uk/news/technology/rss.xml', sport: 'https://feeds.bbci.co.uk/sport/rss.xml' },
+  'aljazeera.com': { '': 'https://www.aljazeera.com/xml/rss/all.xml' }
+}
+const FILLER = /\b(no|nope|yes|ok|okay|hey|please|pls|can|could|would|will|you|u|me|my|i|want|need|give|get|got|show|tell|find|fetch|check|bring|look|looking|search|up|for|through|from|on|at|in|the|a|an|of|and|to|some|any|what|whats|what's|is|are|there|latest|newest|recent|current|today|todays|today's|now|news|headlines?|updates?|stories|story|website|site)\b/gi
+
+export interface SearchPlan { query: string; site?: string; feed?: string }
+export function planSearch(message: string): SearchPlan {
+  const q = String(message).replace(/[\u0000-\u001f]+/g, ' ').trim()
+  const found = SITES.find(([re]) => re.test(q))
+  if (!found) return { query: q.replace(/^((no|hey|ok|okay|please|can you|could you|give me|show me|tell me|get me|find me|search for|look up)[ ,]+)+/i, '').slice(0, 300) }
+  const [re, site] = found
+  const topic = q.replace(re, ' ').replace(FILLER, ' ').replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/g, ' ').trim()
+  const feed = /\b(news|headlines?|updates?|latest|stories|today)\b/i.test(q) || !topic ? FEEDS[site]?.[topic.toLowerCase()] : undefined
+  return { query: (topic || 'top news headlines today').slice(0, 300), site, feed }
+}
+
+// A site's own RSS feed: headline, summary, link and date.
+export function parseFeed(xml: string): WebHit[] {
+  const out: WebHit[] = []
+  for (const m of String(xml).matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const pick = (tag: string) => decode((new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`).exec(m[1])?.[1] ?? '').replace(/<!\[CDATA\[|\]\]>/g, '')).trim()
+    const title = pick('title'), link = pick('link'), pub = pick('pubDate')
+    if (!title || !/^https?:/.test(link)) continue
+    out.push({ title: clip(title, 160), url: link, snippet: clip(pick('description'), 300), date: pub ? pub.slice(0, 16) : undefined })
+    if (out.length >= 8) break
+  }
+  return out
+}
+
+// The model ends its answer with "USED: 1,3" (or "USED: none"). Only those results are listed as sources.
+export function finishAnswer(text: string, hits: WebHit[]): string {
+  if (!hits.length) return text
+  const marker = /\n?[ \t*_]*USED:[ \t]*(none|\[?\d[\d,\[\] ]*)[ \t*_.]*$/i
+  const m = marker.exec(text.trimEnd())
+  const body = m ? text.trimEnd().replace(marker, '').trimEnd() : text
+  const used = m
+    ? (m[1].match(/\d+/g) ?? []).map(n => hits[Number(n) - 1]).filter(Boolean)
+    : hits // no marker: keep listing what was searched
+  return body + sourcesLine(used)
+}
+
 const webCache = new Map<string, { at: number; hits: WebHit[] }>()
 const WEB_CACHE_MS = 10 * 60 * 1000
 
@@ -146,17 +194,26 @@ async function wikiSource(q: string): Promise<WebHit[]> {
 
 // The results for a question. Never throws: an empty list means the web could not be searched right now.
 export async function webSearch(query: string): Promise<WebHit[]> {
-  const q = query.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 300)
+  const plan = planSearch(query)
+  const q = plan.query
   if (q.length < 3) return []
-  const hit = webCache.get(q.toLowerCase())
+  const cacheKey = `${plan.site ?? ''} ${q}`.toLowerCase()
+  const hit = webCache.get(cacheKey)
   if (hit && Date.now() - hit.at < WEB_CACHE_MS) return hit.hits
   const news = NEWSY.test(q)
   let hits: WebHit[] = []
+  if (plan.feed) {
+    try {
+      const r = await fetch(plan.feed, { headers: WEB_HEADERS, signal: AbortSignal.timeout(7000) })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      hits = parseFeed(await r.text())
+    } catch (e: any) { console.log('assist web feed failed', e?.message) }
+  }
   const key = process.env.TAVILY_API_KEY
-  if (key && !isCooling('tavily')) {
+  if (!hits.length && key && !isCooling('tavily')) {
     try {
       const d = await getJson('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-        body: JSON.stringify({ query: q, search_depth: 'basic', max_results: 5, topic: news ? 'news' : 'general', include_answer: false }) })
+        body: JSON.stringify({ query: q, search_depth: plan.site ? 'advanced' : 'basic', max_results: 5, topic: news ? 'news' : 'general', include_answer: false, ...(plan.site ? { include_domains: [plan.site] } : {}) }) })
       hits = parseTavily(d)
     } catch (e: any) {
       console.log('assist web tavily failed', e?.message)
@@ -165,23 +222,23 @@ export async function webSearch(query: string): Promise<WebHit[]> {
   }
   if (!hits.length) { // no key, or it failed: the free sources
     const jobs: Promise<WebHit[]>[] = []
-    if (news) jobs.push(newsSource(q).catch(e => { console.log('assist web news failed', e?.message); return [] }))
-    jobs.push(wikiSource(q).catch(e => { console.log('assist web wikipedia failed', e?.message); return [] }))
+    if (news || plan.site) jobs.push(newsSource(plan.site ? `${q} site:${plan.site}` : q).catch(e => { console.log('assist web news failed', e?.message); return [] }))
+    if (!plan.site) jobs.push(wikiSource(q).catch(e => { console.log('assist web wikipedia failed', e?.message); return [] }))
     hits = (await Promise.all(jobs)).flat().slice(0, 8)
   }
-  if (hits.length) webCache.set(q.toLowerCase(), { at: Date.now(), hits })
+  if (hits.length) webCache.set(cacheKey, { at: Date.now(), hits })
   if (webCache.size > 200) webCache.delete(webCache.keys().next().value as string)
   return hits
 }
 
 // So the AI never claims it "cannot search the web": it can, through the results placed in its prompt.
-const WEB_ABILITY = ' You CAN use the web: when a question needs current facts, live search results appear in this prompt under WEB RESULTS, and the user can switch Web on to search for every question. If asked whether you can search the web, say yes. Never say that your model cannot search the web.'
+const WEB_ABILITY = ' You CAN use the web: when a question needs current facts, live search results appear in this prompt under WEB RESULTS, and the user can switch Web on to search for every question. If asked whether you can search the web, say yes. Never say that your model cannot search the web. Any search has already run before you answer and you cannot run another one, so never promise to search, look up or fetch something next.'
 const WEB_FAILED = ' A web search was attempted for this question but the sources did not answer. Say plainly that live search is not available right now, then answer from your own knowledge and say it may be out of date.'
 
 // The part of the prompt that carries the results.
 export function webBlock(hits: WebHit[], today: string): string {
   const rows = hits.map((h, i) => `[${i + 1}] ${h.title} (${[domainOf(h.url), h.date].filter(Boolean).join(', ')})${h.snippet ? '\n' + h.snippet : ''}`).join('\n\n')
-  return `\n\nWEB RESULTS, fetched just now.${today} Use them for anything current, and prefer them over your memory when they disagree. Name the source site briefly in your answer, for example "(Reuters)". If they do not contain the answer, say so plainly instead of guessing.\n\n${rows}`
+  return `\n\nWEB RESULTS, fetched just now.${today} Use them for anything current, and prefer them over your memory when they disagree. Name the source site briefly in your answer, for example "(Reuters)". If they do not contain the answer, say so plainly instead of guessing. End with one last line written as USED: followed by the numbers of the results you actually relied on, such as USED: 1,3, or USED: none.\n\n${rows}`
 }
 
 // Links to the sites used, added under the answer.
@@ -582,7 +639,10 @@ export default async function handler(req: any, res: any) {
   // Web: the question needs current facts, or the user switched Web on. With a Tavily key the results come first and go to every model.
   const forceWeb = body?.web === true
   const wantsWeb = task === 'assist' && (forceWeb || needsSearch(latestMessage))
-  const webQuery = latestMessage.split(/\n/)[0].trim().split(/\s+/).length < 5 && notes.filter(n => n.kind !== 'ai' && !isContext(n)).length > 1
+  const plan = planSearch(latestMessage)
+  // only a follow-up that names no topic of its own ("and then?", "what about it") borrows the message before it
+  const vague = !plan.site && /\b(it|that|this|they|them|he|she|those|more|then)\b/i.test(latestMessage)
+  const webQuery = vague && latestMessage.split(/\n/)[0].trim().split(/\s+/).length < 5 && notes.filter(n => n.kind !== 'ai' && !isContext(n)).length > 1
     ? notes.filter(n => n.kind !== 'ai' && !isContext(n)).slice(-2).map(n => n.content).join(' ') // a short follow-up: the question before it gives the topic
     : latestMessage
   let webHits: WebHit[] = []
@@ -594,7 +654,7 @@ export default async function handler(req: any, res: any) {
     if (webHits.length) system += webBlock(webHits, today)
   }
   if (task === 'assist') system += WEB_ABILITY
-  if (wantsWeb && process.env.TAVILY_API_KEY) await addWeb()
+  if (wantsWeb && (process.env.TAVILY_API_KEY || plan.site)) await addWeb()
   const wantsSearch = wantsWeb && !webHits.length && Boolean(apiKey) && !isCooling('gemini-search')
   const wantsCode = task === 'assist' && Boolean(apiKey) && !wantsSearch && !isCooling('gemini-code') && needsCalc(latestMessage)
   if (wantsWeb && !webTried && !wantsSearch) await addWeb() // Gemini's search is not available right now: the free web sources
@@ -682,7 +742,7 @@ export default async function handler(req: any, res: any) {
   if (geminiCooling && wantsWeb && !webHits.length && !system.includes(WEB_FAILED)) system += WEB_FAILED
   if (geminiCooling) {
     const alt = await runBackups()
-    if (alt) return res.status(200).json({ text: alt.text + sourcesLine(webHits), via: alt.via })
+    if (alt) return res.status(200).json({ text: finishAnswer(alt.text, webHits), via: alt.via })
   }
 
   // Live answers: if Gemini has not replied after a few seconds, ask a backup provider as well and use whichever
@@ -723,12 +783,12 @@ export default async function handler(req: any, res: any) {
   }
 
   if (g.r?.status === 429) coolUntil.gemini = Date.now() + 120000
-  if (hit) return res.status(200).json({ text: hit.text + sourcesLine(webHits), via: hit.via })
+  if (hit) return res.status(200).json({ text: finishAnswer(hit.text, webHits), via: hit.via })
 
   // Gemini is out of quota, too slow or failing: try the other free providers in order.
   if (canBackup && !backupsTried) {
     const alt = await runBackups()
-    if (alt) return res.status(200).json({ text: alt.text + sourcesLine(webHits), via: alt.via })
+    if (alt) return res.status(200).json({ text: finishAnswer(alt.text, webHits), via: alt.via })
   }
 
   if (!g.r) return res.status(apiKey ? 504 : 502).json({ error: apiKey ? 'The AI took too long to answer. Please try again.' : 'No AI provider could answer this. Try again shortly.' })
