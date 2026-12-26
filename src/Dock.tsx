@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { LoadButton } from './Spinner'
 import { formatBytes } from './lib/files'
 import './dock.css'
+import Camera from './Camera'
 
 interface Attachment { id: string; name: string; size: number; image: boolean; preview?: string; status: 'loading' | 'ready' }
 
@@ -54,6 +55,9 @@ export default function Dock(p: Props) {
   const [plusOpen, setPlusOpen] = useState(false)
   const [broken, setBroken] = useState<Record<string, boolean>>({}) // photos the browser could not draw
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  // Phones and tablets open their own camera app. Computers get the webcam window.
+  const webcam = !window.matchMedia?.('(pointer: coarse)').matches && Boolean(navigator.mediaDevices?.getUserMedia)
   // The text box grows with what you type (up to about five lines) and shrinks back after sending.
   useEffect(() => {
     const el = inputRef.current
@@ -67,6 +71,7 @@ export default function Dock(p: Props) {
 
   return (
     <div className="dock">
+      {cameraOpen && <Camera onPhoto={p.onFile} onClose={() => setCameraOpen(false)} />}
       {p.listening && p.pin && (
         <div className="pin"><div className="meta">LATEST SUGGESTION</div>{p.pin}</div>
       )}
@@ -138,6 +143,16 @@ export default function Dock(p: Props) {
                     <span className="ico"><Icon name="file" /></span>Document or file
                     <input type="file" hidden multiple onChange={e => { const fs = Array.from(e.target.files ?? []); setPlusOpen(false); fs.forEach(f => p.onFile(f)); e.target.value = '' }} />
                   </label>
+                  {webcam ? (
+                    <button className="plus-item" role="menuitem" onClick={() => { setPlusOpen(false); setCameraOpen(true) }}>
+                      <span className="ico"><Icon name="camera" /></span>Camera
+                    </button>
+                  ) : (
+                    <label className="plus-item" role="menuitem">
+                      <span className="ico"><Icon name="camera" /></span>Camera
+                      <input type="file" hidden accept="image/*" capture="environment" onChange={e => { const f = e.target.files?.[0]; setPlusOpen(false); if (f) p.onFile(f); e.target.value = '' }} />
+                    </label>
+                  )}
                   {p.canShare && (
                     <button className="plus-item" role="menuitem" onClick={() => { setPlusOpen(false); void p.onToggleShare() }}>
                       <span className="ico"><Icon name="monitor" /></span>{p.sharing ? 'Stop sharing screen' : 'Share screen'}
