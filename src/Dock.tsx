@@ -40,6 +40,7 @@ interface Props {
   onToggleWatch: () => void
   onFile: (f: File) => void
   onSend: () => unknown
+  onStop?: () => void // set while NOVA is answering
 }
 
 // Plain one-colour icons (they take the text colour of the button they sit in).
@@ -186,9 +187,9 @@ export default function Dock(p: Props) {
               {p.listening ? <StopIcon /> : <MicIcon />}
             </button>
           ) : <small className="muted">Voice needs Chrome or Edge</small>}
-          <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={(!p.noteText.trim() && !p.hasNotes && p.attachments.length === 0) || p.attachments.some(a => a.status === 'loading')} onClick={p.onSend}>
+          {p.onStop ? <button type="button" className="chat-send stop" title="Stop" aria-label="Stop the answer" onClick={p.onStop} /> : <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={(!p.noteText.trim() && !p.hasNotes && p.attachments.length === 0) || p.attachments.some(a => a.status === 'loading')} onClick={p.onSend}>
             {p.aiBusy ? null : <ArrowUpIcon />}
-          </LoadButton>
+          </LoadButton>}
         </div>
       </div>
     </div>
