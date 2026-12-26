@@ -26,7 +26,7 @@ export const retry = {
 // Answers can take a while, so a slow request is not cut short. But if nothing has come back after a few seconds, the app
 // asks the server a tiny question. If even that gets no answer, the connection to the server is down and the request is
 // stopped and tried again, instead of spinning for minutes. Still no luck: you are told plainly what is wrong.
-export async function assistFetch(body: unknown): Promise<Response> {
+export async function assistFetch(body: unknown, cancel?: AbortSignal): Promise<Response> {
   const { data: s } = await supabase.auth.getSession()
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` }
   const payload = JSON.stringify(body)
@@ -39,15 +39,19 @@ export async function assistFetch(body: unknown): Promise<Response> {
       catch { stop.abort() }
     }, retry.pingAfter)
     const limit = setTimeout(() => stop.abort(), retry.hardLimit)
+    const onCancel = () => stop.abort()
+    cancel?.addEventListener('abort', onCancel)
+    if (cancel?.aborted) stop.abort()
     try { return await fetch('/api/assist', { method: 'POST', headers, body: payload, signal: stop.signal }) }
-    finally { clearTimeout(check); clearTimeout(limit) }
+    finally { clearTimeout(check); clearTimeout(limit); cancel?.removeEventListener('abort', onCancel) }
   }
 
   try {
     const r = await attempt()
     if (r.status === 502 || r.status === 503 || r.status === 504) { await pause(); return await attempt() } // the server was briefly unavailable
     return r
-  } catch {
+  } catch (e) {
+    if (cancel?.aborted) throw e // the person pressed Stop: do not try again
     await pause()
     try { return await attempt() } catch { throw new Error('NOVA could not reach its server. Check your internet connection and try again.') }
   }
