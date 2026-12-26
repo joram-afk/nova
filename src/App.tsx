@@ -9,6 +9,7 @@ import { downsample, encodeWav, joinChunks, peakLevel } from './lib/audio'
 import SessionList from './SessionList'
 import ResetPassword from './ResetPassword'
 import { friendly, isOffline, OFFLINE_TEXT } from './lib/net'
+import { ReadAloud, Skeleton, Starters, useDraft, useDropAndPaste } from './Features'
 import Dock from './Dock'
 import { LoadButton, Thinking } from './Spinner'
 import { DEFAULTS, applyTheme } from './lib/settings'
@@ -290,14 +291,19 @@ function App() {
     return () => window.removeEventListener('online', again)
   }, [auth])
 
+  const [sessionsReady, setSessionsReady] = useState(false)
+  const [notesFor, setNotesFor] = useState('') // the chat whose messages have finished loading
+  const askStop = useRef<AbortController | null>(null)
   async function loadSessions() {
     const counted = await supabase.from('sessions').select('*, notes(count)').order('created_at', { ascending: false })
     if (!counted.error) {
       setSessions((counted.data as (Row & { notes?: { count: number }[] })[]).map(({ notes: n, ...rest }) => ({ ...rest, noteCount: n?.[0]?.count })))
+      setSessionsReady(true)
       return
     }
     const { data, error } = await supabase.from('sessions').select('*').order('created_at', { ascending: false })
     if (error) setError(error.message); else setSessions(data as Row[])
+    setSessionsReady(true)
   }
   async function renameSession(id: string, name: string) {
     const { error } = await supabase.from('sessions').update({ title: name }).eq('id', id)
@@ -371,6 +377,7 @@ function App() {
     const { data, error } = await supabase.from('notes').select('id,content,kind,created_at')
       .eq('session_id', id).order('created_at', { ascending: true })
     if (error) setError(error.message); else { notesRef.current = data as Note[]; notesSessionRef.current = id; setNotes(data as Note[]) }
+    setNotesFor(id)
   }
   async function saveSettings(next: Settings) {
     if (next.theme !== settingsRef.current.theme) applyTheme(next.theme)
@@ -1093,9 +1100,9 @@ function App() {
       ], false)
     } catch (e) { setError(e instanceof Error ? e.message : 'NOVA could not answer that.'); return '' }
   }
-  async function requestAi(m: Mode, list: { kind: string; content: string }[], full = false): Promise<string> {
+  async function requestAi(m: Mode, list: { kind: string; content: string }[], full = false, cancel?: AbortSignal): Promise<string> {
     const { data: s } = await supabase.auth.getSession()
-    const r = await assistFetch({ mode: m, notes: list, full, style: settingsRef.current.style, web: !full && webRef.current })
+    const r = await assistFetch({ mode: m, notes: list, full, style: settingsRef.current.style, web: !full && webRef.current }, cancel)
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || 'AI request failed')
     return j.text as string
@@ -1137,13 +1144,15 @@ function App() {
   }
   async function askNova() { await runAsk(null) }
   async function askQuick(key: QuickKey) { await runAsk(key) }
-  async function runAsk(quick: QuickKey | null) {
+  async function runAsk(quick: QuickKey | null, replaceId?: string) {
     const a = activeRef.current
     if (!a || busyRef.current) return
     busyRef.current = true; lastAiRef.current = Date.now()
     setAiBusy(true); setError('')
+    const cancel = new AbortController()
+    askStop.current = cancel
     try {
-      const base = notesRef.current.map(n => ({ kind: n.kind, content: n.content }))
+      const base = notesRef.current.filter(n => n.id !== replaceId).map(n => ({ kind: n.kind, content: n.content }))
       const full = false // every ask is answered directly; only importing a meeting writes a summary
       // skills, reply language and quick-reply instructions ride along with the request but are not saved as notes
       // long files added on this device: send the passages that best match the question
@@ -1151,14 +1160,22 @@ function App() {
       const query = notesRef.current.filter(n => n.kind === 'transcript' || n.kind === 'note').slice(-2).map(n => n.content).join(' ')
       const excerpts = docs.length ? pickExcerpts(query, docs) : ''
       const list = [...base, ...(excerpts ? [{ kind: 'file', content: excerpts }] : []), ...buildContext({ prep: '', lang: langRef.current, quick, skills: skillsFor(query) })]
-      const text = await requestAi(a.mode, list, full)
+      const text = await requestAi(a.mode, list, full, cancel.signal)
+      if (cancel.signal.aborted) throw new Error('stopped')
       const { data: saved, error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'ai' }).select('id').single()
       if (error) { if (!sessionGone(error)) throw new Error(error.message) }
-      else { if (saved?.id) setTypingId(saved.id as string); await loadNotes(a.id) }
+      else {
+        // a regenerated answer replaces the old one, only once the new one is safely saved
+        if (replaceId) await supabase.from('notes').delete().eq('id', replaceId)
+        if (saved?.id) setTypingId(saved.id as string)
+        await loadNotes(a.id)
+      }
     } catch (e) {
       const m = e instanceof Error ? e.message : 'AI request failed'
-      if (/quota|limit/i.test(m)) pauseRef.current = Date.now() + 10 * 60 * 1000
-      setError(m)
+      if (!cancel.signal.aborted) {
+        if (/quota|limit/i.test(m)) pauseRef.current = Date.now() + 10 * 60 * 1000
+        setError(m)
+      }
     }
     busyRef.current = false
     setAiBusy(false)
@@ -1173,6 +1190,20 @@ function App() {
     const nearBottom = document.body.scrollHeight - (window.scrollY + window.innerHeight) < 450
     if (nearBottom) endRef.current?.scrollIntoView({ block: 'end' })
   }, [typed])
+
+  // Stop: cancels a request still waiting, or keeps only the part of the answer already shown
+  async function stopAnswer() {
+    if (aiBusy) { askStop.current?.abort(); return }
+    const n = typingNote
+    if (!n) return
+    const shown = fixPartial(typed).trim()
+    setTypingId(null)
+    if (!shown) return
+    const { error } = await supabase.from('notes').update({ content: shown }).eq('id', n.id)
+    if (error) setError(error.message); else if (activeRef.current) await loadNotes(activeRef.current.id)
+  }
+  useDraft(active?.id, noteText, setNoteText)
+  useDropAndPaste(view === 'sessions' && !!active && !skillsOpen && !studyOpen, addAttachment)
 
   // ---- Live session: the chat feed ----
   const emptyHint = active ? (
@@ -1212,12 +1243,15 @@ function App() {
     await loadNotes(a.id)
     if (ask) await askNova()
   }
-  const renderFeed = (): ReactNode => !active ? null : (
+  const renderFeed = (): ReactNode => !active ? null : notesFor !== active.id ? <Skeleton /> : (
     <>
-      {notes.length === 0 && !interim && <div className="empty">{emptyHint}</div>}
+      {notes.length === 0 && !interim && <div className="empty">{emptyHint}<Starters mode={active.mode} onPick={setNoteText} /></div>}
       {notes.map(n => n.kind === 'ai' ? (
         <div className="bubble ai" key={n.id}>
-          <div className="meta">NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button></div>{n.id === typingId ? renderAi(fixPartial(typed)) : <RichText text={n.content} fallback={renderAi(n.content)} />}
+          <div className="meta">NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button>
+            {n.id !== typingId && <ReadAloud text={n.content} lang={chatLang} />}
+            {n.id === latestAi?.id && n.id === notes[notes.length - 1]?.id && n.id !== typingId && <button type="button" className="copy act" disabled={aiBusy} onClick={() => void runAsk(null, n.id)}>Regenerate</button>}
+          </div>{n.id === typingId ? renderAi(fixPartial(typed)) : <RichText text={n.content} fallback={renderAi(n.content)} />}
           {n.id === latestAi?.id && n.id !== typingId && quickRow}
         </div>
       ) : n.kind === 'screen' ? (
@@ -1408,7 +1442,7 @@ function App() {
                 </LoadButton>
               </div>
             )}
-            <SessionList sessions={sessions} onOpen={setActive} onDelete={deleteSession} onRename={renameSession} onSearch={searchEverything} onAsk={askAcrossSessions} />
+            {!sessionsReady ? <Skeleton /> : <SessionList sessions={sessions} onOpen={setActive} onDelete={deleteSession} onRename={renameSession} onSearch={searchEverything} onAsk={askAcrossSessions} />}
           </section>
         )}
 
@@ -1484,6 +1518,7 @@ function App() {
               onRemoveAttachment={removeAttachment}
               onFile={addAttachment}
               onSend={sendAll}
+              onStop={aiBusy || typingNote ? () => void stopAnswer() : undefined}
             />
           </section>
         )}
