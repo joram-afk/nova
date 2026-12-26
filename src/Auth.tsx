@@ -1,5 +1,7 @@
 import { friendly } from './lib/net'
 import { useState } from 'react'
+import { Icon } from './Icons'
+import './auth.css'
 import { supabase } from './lib/supabase'
 import { LoadButton } from './Spinner'
 
@@ -12,11 +14,11 @@ export default function Auth() {
   const [show, setShow] = useState(false)
   const [signUp, setSignUp] = useState(false)
   const [error, setError] = useState('')
-  const [info, setInfo] = useState('')
+  const [popup, setPopup] = useState<{ title: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   async function submit() {
-    setError(''); setInfo('')
+    setError('')
     const mail = email.trim().toLowerCase()
     if (signUp && password !== confirm) { setError('Passwords do not match.'); return }
     const { data, error } = signUp
@@ -25,7 +27,7 @@ export default function Auth() {
     if (error) { setError(/already|registered/i.test(error.message) ? EXISTS : error.message); return }
     // Supabase hides duplicates by returning a user with no identities.
     if (signUp && data.user && (data.user.identities?.length ?? 0) === 0) { setError(EXISTS); return }
-    if (signUp && !data.session) setInfo('Please check your email to confirm your account.')
+    if (signUp && !data.session) setPopup({ title: 'Check your email', text: `We sent a confirmation link to ${mail}. Open it to finish creating your account.` })
   }
   const ready = Boolean(email.trim()) && password.length >= 6 && (!signUp || confirm.length >= 6)
   async function run() {
@@ -34,40 +36,76 @@ export default function Auth() {
     try { await submit() } finally { setBusy(false) }
   }
   async function forgot() {
-    setError(''); setInfo('')
+    setError('')
     const mail = email.trim().toLowerCase()
     if (!mail) { setError('No email input.'); return }
     const { error } = await supabase.auth.resetPasswordForEmail(mail, { redirectTo: window.location.origin })
     if (error) setError(error.message)
-    else setInfo('email sent.')
+    else setPopup({ title: 'Reset link sent', text: `If an account exists for ${mail}, a link to reset your password is on its way.` })
   }
   const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') void run() }
 
+  const eye = (
+    <button type="button" className="login-eye" aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show} onClick={() => setShow(!show)}>
+      <Icon name="eye" size={20} />
+    </button>
+  )
+
   return (
-    <div className="auth">
-      <div className="auth-card">
-        <div className="brand-icon">N</div>
-        <h2>{signUp ? 'Create account' : 'Login Nova Copilot'}</h2>
-        <input className="field" type="email" placeholder="Email" autoComplete="email"
+    <div className="login">
+      <div className="login-card">
+        <div className="login-logo">JC</div>
+        <h1>{signUp ? 'Create account' : 'Login Nova Copilot'}</h1>
+        <p className="login-sub">{signUp ? 'Enter your details to get started.' : 'Welcome back. Sign in to continue.'}</p>
+
+        <label htmlFor="login-email">Email</label>
+        <input id="login-email" type="email" placeholder="you@example.com" autoComplete="email"
           value={email} onChange={e => setEmail(e.target.value)} onKeyDown={enter} />
-        <input className="field" type={show ? 'text' : 'password'} placeholder="Password (6+ characters)"
-          autoComplete={signUp ? 'new-password' : 'current-password'}
-          value={password} onChange={e => setPassword(e.target.value)} onKeyDown={enter} />
-        {signUp && (
-          <input className="field" type={show ? 'text' : 'password'} placeholder="Confirm password" autoComplete="new-password"
-            value={confirm} onChange={e => setConfirm(e.target.value)} onKeyDown={enter} />
-        )}
-        <div className="authrow">
-          <label className="showpw"><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} /> Show password</label>
-          <LoadButton className="link-btn forgot" onClick={forgot}>Forgot password?</LoadButton>
+
+        <label htmlFor="login-password">Password</label>
+        <div className="login-pw">
+          <input id="login-password" type={show ? 'text' : 'password'} placeholder="6+ characters"
+            autoComplete={signUp ? 'new-password' : 'current-password'}
+            value={password} onChange={e => setPassword(e.target.value)} onKeyDown={enter} />
+          {eye}
         </div>
-        {error && <div className="error">{friendly(error)}</div>}
-        {info && <div className="ok">{info}</div>}
-        <LoadButton className="start-button wide" loading={busy} disabled={!ready} onClick={run}>{signUp ? 'Sign up' : 'Sign in'}</LoadButton>
-        <button className="link-btn" onClick={() => { setSignUp(!signUp); setError(''); setInfo(''); setConfirm('') }}>
-          {signUp ? 'Have an account? Sign in' : 'New here? Create an account'}
-        </button>
+
+        {signUp && (
+          <>
+            <label htmlFor="login-confirm">Confirm password</label>
+            <div className="login-pw">
+              <input id="login-confirm" type={show ? 'text' : 'password'} autoComplete="new-password"
+                value={confirm} onChange={e => setConfirm(e.target.value)} onKeyDown={enter} />
+              {eye}
+            </div>
+          </>
+        )}
+
+        <div className="login-row">
+          {!signUp && <LoadButton className="login-link" onClick={forgot}>Forgot password?</LoadButton>}
+        </div>
+        {error && <div className="login-error" role="alert">{friendly(error)}</div>}
+        <LoadButton className="login-submit" loading={busy} disabled={!ready} onClick={run}>{signUp ? 'Sign up' : 'Sign in'}</LoadButton>
+        <div className="login-switch">
+          {signUp ? 'Have an account? ' : 'New here? '}
+          <button type="button" className="login-link" onClick={() => { setSignUp(!signUp); setError(''); setConfirm('') }}>
+            {signUp ? 'Sign in' : 'Create an account'}
+          </button>
+        </div>
       </div>
+
+      {popup && (
+        <div className="login-overlay" onKeyDown={e => { if (e.key === 'Escape') setPopup(null) }}>
+          <div className="login-popup" role="dialog" aria-modal="true" aria-labelledby="popup-title" aria-describedby="popup-text">
+            <div className="login-mail">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></svg>
+            </div>
+            <h2 id="popup-title">{popup.title}</h2>
+            <p id="popup-text">{popup.text}</p>
+            <button type="button" className="login-submit" autoFocus onClick={() => setPopup(null)}>Got it</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
