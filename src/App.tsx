@@ -1345,7 +1345,7 @@ function App() {
             <section className="welcome">
               <span className="eyebrow">{greeting.toUpperCase()}{shownName ? `, ${shownName.toUpperCase()}` : ''}</span>
               <h1>Think clearly.<br /><span>Perform confidently.</span></h1>
-              <p>Your AI assistant for meetings, interviews and important conversations for free.</p>
+              <p>Your smart AI helper for work and study, free to use.</p>
             </section>
             <section className="mode-section">
               <div className="section-heading"><div><h2>Choose your workspace</h2><p>Select how NOVA should assist you.</p></div></div>
