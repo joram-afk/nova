@@ -1,3 +1,4 @@
+import { friendly } from './lib/net'
 import { useState } from 'react'
 import { supabase } from './lib/supabase'
 import { LoadButton } from './Spinner'
@@ -60,7 +61,7 @@ export default function Auth() {
           <label className="showpw"><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} /> Show password</label>
           <LoadButton className="link-btn forgot" onClick={forgot}>Forgot password?</LoadButton>
         </div>
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error">{friendly(error)}</div>}
         {info && <div className="ok">{info}</div>}
         <LoadButton className="start-button wide" loading={busy} disabled={!ready} onClick={run}>{signUp ? 'Sign up' : 'Sign in'}</LoadButton>
         <button className="link-btn" onClick={() => { setSignUp(!signUp); setError(''); setInfo(''); setConfirm('') }}>

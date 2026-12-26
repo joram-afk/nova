@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import Offline from './Offline'
 import { applyTheme } from './lib/settings'
 import './style.css'
 import './polish.css' // last, so its rules win over the older stylesheets
@@ -12,5 +13,6 @@ applyTheme(saved)
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
+    <Offline />
   </React.StrictMode>
 )

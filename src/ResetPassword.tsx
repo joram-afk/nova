@@ -1,3 +1,4 @@
+import { friendly } from './lib/net'
 import { useState } from 'react'
 import { supabase } from './lib/supabase'
 import { LoadButton } from './Spinner'
@@ -25,7 +26,7 @@ export default function ResetPassword({ onDone }: { onDone: () => void }) {
           value={pw} onChange={e => setPw(e.target.value)} />
         <input className="field" type="password" autoComplete="new-password" placeholder="Confirm new password"
           value={confirm} onChange={e => setConfirm(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void save() }} />
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error">{friendly(error)}</div>}
         <LoadButton className="start-button wide" disabled={!pw || !confirm} onClick={save}>Save password</LoadButton>
       </div>
     </div>

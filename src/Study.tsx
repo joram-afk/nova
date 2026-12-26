@@ -1,3 +1,4 @@
+import { friendly } from './lib/net'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from './Icons'
 import RichText from './RichText'
@@ -88,7 +89,7 @@ export default function Study({ sessionId, title, generate, onClose }: Props) {
         <button role="tab" aria-selected={kind === 'cards'} className={kind === 'cards' ? 'on' : ''} onClick={() => { leave(); setKind('cards') }}>Flashcards</button>
       </div>
 
-      {error && <div className="study-error">{error}</div>}
+      {error && <div className="study-error">{friendly(error)}</div>}
 
       {/* ----- set-up screen ----- */}
       {!quizRunning && !cardsRunning && (
