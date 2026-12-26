@@ -8,6 +8,7 @@ import { SR, speechSupported } from './lib/speech'
 import { downsample, encodeWav, joinChunks, peakLevel } from './lib/audio'
 import SessionList from './SessionList'
 import ResetPassword from './ResetPassword'
+import { friendly, isOffline, OFFLINE_TEXT } from './lib/net'
 import Dock from './Dock'
 import { LoadButton, Thinking } from './Spinner'
 import { DEFAULTS, applyTheme } from './lib/settings'
@@ -281,6 +282,14 @@ function App() {
     if (nearBottom) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [notes.length, interim, active, aiBusy, readBusy])
 
+  // lists that could not load while offline are fetched again when the connection returns
+  useEffect(() => {
+    if (!auth) return
+    const again = () => { void loadSessions(); if (activeRef.current) void loadNotes(activeRef.current.id) }
+    window.addEventListener('online', again)
+    return () => window.removeEventListener('online', again)
+  }, [auth])
+
   async function loadSessions() {
     const counted = await supabase.from('sessions').select('*, notes(count)').order('created_at', { ascending: false })
     if (!counted.error) {
@@ -321,7 +330,7 @@ function App() {
     setToasts(list => nextToasts(list, { id, kind, text }))
     setTimeout(() => setToasts(list => list.filter(t => t.id !== id)), toastMs(kind, text))
   }
-  function setError(m: string) { if (m) toast('bad', m) }
+  function setError(m: string) { if (m) toast('bad', friendly(m)) }
   function setNotice(m: string) { if (m) toast('info', m) }
   function flash(m: string, kind: ToastKind = 'good') { toast(kind, m) }
   function sessionText(): string {
@@ -781,6 +790,7 @@ function App() {
 
   // Send: with files attached, your message (if any) is saved first, then each file is added to the chat and NOVA answers it.
   async function sendAll() {
+    if (isOffline()) { setError(OFFLINE_TEXT); return } // the message and files stay where they are
     if (!attachRef.current.length) return sendNote()
     if (attachRef.current.some(x => x.status === 'loading')) { setNotice('NOVA is still opening your files. One moment.'); return }
     const a = activeRef.current
