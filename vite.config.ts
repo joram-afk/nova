@@ -28,7 +28,7 @@ export default defineConfig({
       manifest: {
         name: 'NOVA COPILOT',
         short_name: 'NOVA',
-        description: 'AI assistant for meetings and interviews',
+        description: 'Your smart AI helper for work and study',
         theme_color: '#0b0d12',
         background_color: '#0b0d12',
         display: 'standalone',
