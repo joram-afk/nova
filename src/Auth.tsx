@@ -28,7 +28,7 @@ export default function Auth() {
     if (error) { setError(/already|registered/i.test(error.message) ? EXISTS : error.message); return }
     // Supabase hides duplicates by returning a user with no identities.
     if (signUp && data.user && (data.user.identities?.length ?? 0) === 0) { setError(EXISTS); return }
-    if (signUp && !data.session) setPopup({ title: 'Check your email', text: `We sent a confirmation link to ${mail}. Open it to finish creating your account.` })
+    if (signUp && !data.session) setPopup({ title: 'Check your email', text: `We sent a confirmation link to ${mail}. Open and tap it to finish creating your account.` })
   }
   const ready = Boolean(email.trim()) && password.length >= 6 && (!signUp || confirm.length >= 6)
   async function run() {
@@ -57,7 +57,7 @@ export default function Auth() {
       <div className="login-card">
         <div className="login-logo">JC</div>
         <h1>{signUp ? 'Create account' : 'Login Nova Copilot'}</h1>
-        <p className="login-sub">{signUp ? 'Enter your details to get started.' : 'Welcome back. Sign in to continue.'}</p>
+        <p className="login-sub">{signUp ? 'Enter your details to get started.' : 'Welcome all. Sign in to continue.'}</p>
 
         <label htmlFor="login-email">Email</label>
         <input id="login-email" type="email" placeholder="you@example.com" autoComplete="email"
