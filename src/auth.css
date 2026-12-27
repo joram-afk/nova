@@ -23,3 +23,4 @@
 .login-popup h2 { margin: 0; font-size: 21px; color: #171922; }
 .login-popup p { margin: 0; font-size: 15px; line-height: 1.5; color: #5b6072; overflow-wrap: anywhere; }
 .login-mail { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #eeecfb; color: #5b3fd1; }
+.login .login-google { width: 100%; min-height: 52px; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #c9cbd8; border-radius: 20px; background: #fff; color: #171922; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }

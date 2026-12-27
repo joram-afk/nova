@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './lib/supabase'
 import { LoadButton } from './Spinner'
+import { deleteAccount } from './lib/account'
 
 interface Props { user: User; sessionCount: number; onDeleteAll: () => unknown; onSignOut: () => unknown }
 
@@ -24,6 +25,12 @@ export default function Profile({ user, sessionCount, onDeleteAll, onSignOut }: 
     const { error } = await supabase.auth.updateUser({ password: pw })
     if (!error) setPw('')
     done(error, 'Password updated.')
+  }
+
+  async function removeAccount() {
+    if (window.prompt('This permanently deletes your account, sessions and notes. Type DELETE to confirm.')?.trim().toUpperCase() !== 'DELETE') return
+    const error = await deleteAccount()
+    if (error) done({ message: error }, '')
   }
 
   return (
@@ -60,6 +67,8 @@ export default function Profile({ user, sessionCount, onDeleteAll, onSignOut }: 
         <LoadButton className="ghost" onClick={onSignOut}>Sign out</LoadButton>
         <LoadButton className="danger" onClick={onDeleteAll}>Delete all my sessions</LoadButton>
         <p>Deleting removes every session and note from your account. This cannot be undone.</p>
+        <LoadButton className="danger" onClick={removeAccount}>Delete my account</LoadButton>
+        <p>Removes your sign-in too, along with everything saved in it.</p>
       </div>
     </section>
   )

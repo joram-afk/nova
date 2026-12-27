@@ -1,4 +1,5 @@
 import { friendly } from './lib/net'
+import { signInWithGoogle } from './lib/account'
 import { useState } from 'react'
 import { Icon } from './Icons'
 import './auth.css'
@@ -86,6 +87,7 @@ export default function Auth() {
         </div>
         {error && <div className="login-error" role="alert">{friendly(error)}</div>}
         <LoadButton className="login-submit" loading={busy} disabled={!ready} onClick={run}>{signUp ? 'Sign up' : 'Sign in'}</LoadButton>
+        <LoadButton className="login-google" onClick={async () => { setError(''); const m = await signInWithGoogle(); if (m) setError(m) }}>Continue with Google</LoadButton>
         <div className="login-switch">
           {signUp ? 'Have an account? ' : 'New here? '}
           <button type="button" className="login-link" onClick={() => { setSignUp(!signUp); setError(''); setConfirm('') }}>

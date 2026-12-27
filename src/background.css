@@ -1,0 +1,4 @@
+/* the login screen's network pattern, very faint, behind the app */
+body { isolation: isolate; } /* keeps the pattern above the page colour but behind everything else */
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url('./login-bg.svg') center / cover; opacity: .12; }
+:root[data-theme='light'] body::before { opacity: .35; }
