@@ -14,6 +14,16 @@ export default async function handler(req: any, res: any) {
   const user: any = who.ok ? await who.json().catch(() => null) : null
   if (!user?.id) return res.status(401).json({ error: 'Please sign in again' })
 
+  // Supabase will not delete a person who still owns stored files, so those go first
+  const auth = { apikey: admin, Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }
+  for (let round = 0; round < 20; round++) {
+    const list = await fetch(`${url}/storage/v1/object/list/attachments`, { method: 'POST', headers: auth, body: JSON.stringify({ prefix: user.id, limit: 100 }) })
+    const files: any = list.ok ? await list.json().catch(() => []) : []
+    if (!Array.isArray(files) || !files.length) break
+    const del = await fetch(`${url}/storage/v1/object/attachments`, { method: 'DELETE', headers: auth, body: JSON.stringify({ prefixes: files.map((f: any) => `${user.id}/${f.name}`) }) })
+    if (!del.ok) break
+  }
+
   const gone = await fetch(`${url}/auth/v1/admin/users/${encodeURIComponent(user.id)}`, {
     method: 'DELETE', headers: { apikey: admin, Authorization: `Bearer ${admin}` }
   })
