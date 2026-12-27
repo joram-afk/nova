@@ -37,3 +37,17 @@
 .study-card.flipped { background: #28223b; border-color: #a991ff; }
 .study-card small { color: #8e93a4; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
 .study-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* wide screens (laptops, tablets, phones in "desktop site" mode): one centred column instead of a stretched page */
+@media (min-width: 700px) {
+  .study-overlay { display: flex; flex-direction: column; padding: 32px 24px; }
+  .study-overlay > * { flex: none; box-sizing: border-box; width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; }
+  .study-overlay > .study-head { margin-top: auto; }
+  .study-overlay > .study-box { margin-bottom: auto; padding: 24px; background: #10131a; border: 1px solid #2a2f3b; border-radius: 18px; }
+  .study-box .study-option, .study-box .study-why, .study-box .study-card:not(.flipped) { background: #0b0d12; }
+  .study-box .study-option.right { background: #28223b; }
+}
+/* "desktop site" on a phone shrinks everything, so enlarge the study screen to stay readable */
+@media (min-width: 900px) and (pointer: coarse) and (orientation: portrait) {
+  .study-overlay > * { zoom: 1.6; }
+}
