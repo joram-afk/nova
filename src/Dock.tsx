@@ -20,6 +20,7 @@ interface Props {
   readBusy: boolean
   aiBusy: boolean
   hasNotes: boolean
+  unanswered: boolean // something said or typed that NOVA has not answered yet
   canListen: boolean
   canShare: boolean
   pin: ReactNode
@@ -187,7 +188,7 @@ export default function Dock(p: Props) {
               {p.listening ? <StopIcon /> : <MicIcon />}
             </button>
           ) : <small className="muted">Voice needs Chrome or Edge</small>}
-          {p.onStop ? <button type="button" className="chat-send stop" title="Stop" aria-label="Stop the answer" onClick={p.onStop} /> : <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={(!p.noteText.trim() && !p.hasNotes && p.attachments.length === 0) || p.attachments.some(a => a.status === 'loading')} onClick={p.onSend}>
+          {p.onStop ? <button type="button" className="chat-send stop" title="Stop" aria-label="Stop the answer" onClick={p.onStop} /> : <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={(!p.noteText.trim() && !p.unanswered && p.attachments.length === 0) || p.attachments.some(a => a.status === 'loading')} onClick={p.onSend}>
             {p.aiBusy ? null : <ArrowUpIcon />}
           </LoadButton>}
         </div>

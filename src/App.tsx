@@ -418,6 +418,7 @@ function App() {
   async function sendNote() {
     if (!active) return
     const text = noteText.trim()
+    if (!text && notesRef.current[notesRef.current.length - 1]?.kind === 'ai') return // already answered, so Enter must not ask again
     if (text) {
       const { error } = await supabase.from('notes').insert({ session_id: active.id, content: text })
       if (error) { setError(sessionGone(error) ? GONE_MESSAGE : error.message); return }
@@ -1208,9 +1209,6 @@ function App() {
   useDropAndPaste(view === 'sessions' && !!active && !skillsOpen && !studyOpen, addAttachment)
 
   // ---- Live session: the chat feed ----
-  const emptyHint = active ? (
-    <>Tap <strong>Listen</strong> and start talking.<br />NOVA writes down what it hears and offers {active.mode === 'Meeting' ? 'summaries' : 'answer ideas'} as you go.</>
-  ) : null
   const thinkingLabel = active?.mode === 'Meeting' ? 'One moment...' : 'NOVA is thinking'
   const quickRow = (
     <div className="quick-row">
@@ -1247,7 +1245,7 @@ function App() {
   }
   const renderFeed = (): ReactNode => !active ? null : notesFor !== active.id ? <Skeleton /> : (
     <>
-      {notes.length === 0 && !interim && <div className="empty">{emptyHint}<Starters mode={active.mode} onPick={setNoteText} /></div>}
+      {notes.length === 0 && !interim && <div className="empty"><Starters mode={active.mode} onPick={setNoteText} /></div>}
       {notes.map(n => n.kind === 'ai' ? (
         <div className="bubble ai" key={n.id}>
           <div className="meta">NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button>
@@ -1498,7 +1496,7 @@ function App() {
             <Dock
               mode={active.mode}
               listening={listening} auto={auto} capturing={capturing} sharing={sharing} watching={watching}
-              readBusy={readBusy} aiBusy={aiBusy} hasNotes={notes.length > 0}
+              readBusy={readBusy} aiBusy={aiBusy} hasNotes={notes.length > 0} unanswered={notes.length > 0 && notes[notes.length - 1].kind !== 'ai'}
               canListen={speechSupported || cloudMicSupported} canShare={canShare}
               pin={latestAi ? renderAi(latestAi.id === typingId ? fixPartial(typed) : latestAi.content) : null}
               noteText={noteText}
