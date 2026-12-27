@@ -21,12 +21,12 @@ import { extractPdfText } from './lib/pdf'
 import RichText, { preloadRich } from './RichText'
 import { DB_NOTE_CHARS, extractFileText, FULL_PASS_CHARS, fileKind, fileNote, fileTypeLabel, imageNote, MAX_AUDIO_BYTES, MAX_FILE_BYTES, parseFileNote, parseImageNote, PREVIEW_CHARS, SECTION_CHARS, unsupportedMessage } from './lib/files'
 import type { FileKind } from './lib/files'
-import { fileStore } from './lib/filestore'
+import { createDocStore } from './lib/docstore'
+import { docStore, fileStore, removeAllCloudFiles, removeCloudFiles } from './lib/cloud'
 import { FileBubble, NoteEditor } from './Files'
 import { afterRead, captureProfile, decideWatch, detailScore, DETAIL_H, DETAIL_W, grayOf, newWatch, SAME_SCREEN, textSimilarity, THUMB_H, THUMB_W, WATCH } from './lib/screen'
 import type { Profile as CaptureProfile, WatchState } from './lib/screen'
 import { pickExcerpts, sampleEvenly, splitForSections } from './lib/docsearch'
-import { createDocStore } from './lib/docstore'
 import { nextToasts, toastMs } from './lib/toast'
 import type { ToastKind } from './lib/toast'
 import './files.css'
@@ -107,8 +107,7 @@ function useTypewriter(full: string, on: boolean, onDone: () => void): string {
 }
 
 // Where the full text of long files is kept on this device.
-const docStore = createDocStore()
-const skillsStore = createSkillsStore(docStore, store)
+const skillsStore = createSkillsStore(createDocStore(), store) // skills stay on this device
 
 function renderAi(text: string): ReactNode {
   const inline = (s: string) =>
@@ -389,6 +388,7 @@ function App() {
     if (!auth || !window.confirm('Delete ALL your sessions and notes? This cannot be undone.')) return
     const { error } = await supabase.from('sessions').delete().eq('user_id', auth.user.id)
     if (error) { setError(error.message); return }
+    void removeAllCloudFiles()
     setActive(null); setSessions([])
   }
   async function createSession() {
@@ -400,8 +400,10 @@ function App() {
   }
   async function deleteSession(id: string) {
     if (!window.confirm('Delete this session and all its notes?')) return
+    const files = await supabase.from('notes').select('id').eq('session_id', id).eq('kind', 'screen')
     const { error } = await supabase.from('sessions').delete().eq('id', id)
     if (error) { setError(error.message); return }
+    void removeCloudFiles((files.data ?? []).map(n => String(n.id)))
     if (active?.id === id) setActive(null)
     await loadSessions()
   }

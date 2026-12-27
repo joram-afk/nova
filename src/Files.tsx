@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icons'
 import { extractFileText, fileKind, fileTypeLabel } from './lib/files'
 import { extractPdfText, openPdfForView } from './lib/pdf'
-import { fileStore } from './lib/filestore'
+import { docStore, fileStore } from './lib/cloud'
 import type { StoredFile } from './lib/filestore'
 
 // A file or photo in the chat: only the file itself is shown. Tap it to open it as it is.
-// The original is kept on the device that added it. On another device the saved text is shown instead.
+// The original is kept on the device and in the person's private cloud folder (lib/cloud.ts).
 
 // The viewer shows this many letters of a text file at most, so a huge file cannot freeze the phone.
 const VIEW_CHARS = 1_000_000
@@ -23,6 +23,8 @@ interface BubbleProps {
 export function FileBubble({ id, name, info, image, savedText, loadFullText }: BubbleProps) {
   const [open, setOpen] = useState(false)
   const [thumb, setThumb] = useState('')
+  // files added before syncing existed are sent up when their chat is opened on the device that has them
+  useEffect(() => { void fileStore.sync(id).catch(() => undefined); void docStore.sync(id).catch(() => undefined) }, [id])
   useEffect(() => {
     if (!image) return
     let url = ''
@@ -130,7 +132,7 @@ function SavedText({ savedText, loadFullText }: { savedText: string; loadFullTex
   useEffect(() => { let alive = true; void loadFullText().then(t => { if (alive && t) setText(t) }); return () => { alive = false } }, [loadFullText])
   return (
     <>
-      <p className="viewer-note">{text ? 'The original file is only on the device that added it, so its saved text is shown here.' : 'The original is only on the device that added it, so it cannot be opened here.'}</p>
+      <p className="viewer-note">{text ? 'The original has not synced yet, so its saved text is shown here. Open this chat on the device that added it, while online.' : 'The original has not synced yet. Open this chat on the device that added it, while online.'}</p>
       {text && <pre className="viewer-text">{text.length > VIEW_CHARS ? text.slice(0, VIEW_CHARS) : text}</pre>}
     </>
   )
