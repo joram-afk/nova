@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import Privacy from './Privacy'
 import Offline from './Offline'
 import { applyTheme } from './lib/settings'
 import './style.css'
@@ -13,7 +14,7 @@ applyTheme(saved)
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {window.location.pathname === '/privacy' ? <Privacy /> : <App />}
     <Offline />
   </React.StrictMode>
 )

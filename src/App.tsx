@@ -903,11 +903,15 @@ function App() {
     readBusyRef.current = true; setReadBusy(true); setReadLabel('NOVA is reading the image')
     try {
       const { data: s } = await supabase.auth.getSession()
+      const docs = answer ? await bigDocs() : []
+      const excerpts = docs.length ? pickExcerpts(recentQuery(), docs) : ''
+      const shared = [...notesRef.current.filter(n => n.content.startsWith('[File: ')).map(n => n.content), ...(excerpts ? [excerpts] : [])]
+        .map(content => ({ kind: 'file', content }))
       const body = answer
         ? {
             task: 'image', mode: a.mode, image: b64, style: settingsRef.current.style,
             // the recent conversation, plus background and language, so "solve number 3" or Kiswahili replies are respected
-            notes: [...notesRef.current.slice(-12).map(n => ({ kind: n.kind, content: n.content })), ...buildContext({ prep: '', lang: langRef.current, quick: null, skills: skillsFor(recentQuery()) })]
+            notes: [...notesRef.current.slice(-12).filter(n => !n.content.startsWith('[File: ')).map(n => ({ kind: n.kind, content: n.content })), ...shared, ...buildContext({ prep: '', lang: langRef.current, quick: null, skills: skillsFor(recentQuery()) })]
           }
         : { mode: a.mode, image: b64 }
       const r = await assistFetch(body)

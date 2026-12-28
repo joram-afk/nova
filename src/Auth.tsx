@@ -94,6 +94,7 @@ export default function Auth() {
             {signUp ? 'Sign in' : 'Create an account'}
           </button>
         </div>
+        <div className="login-privacy"><a href="/privacy">Privacy</a></div>
       </div>
 
       {popup && (

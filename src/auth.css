@@ -25,3 +25,10 @@
 .login-mail { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #eeecfb; color: #5b3fd1; }
 .login .login-google { width: 100%; min-height: 52px; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #c9cbd8; border-radius: 20px; background: #fff; color: #171922; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
 .login-gsi { display: flex; justify-content: center; min-height: 44px; margin-top: 10px; }
+.login-card.privacy { max-width: 620px; line-height: 1.55; }
+.privacy h2 { margin: 20px 0 6px; font-size: 17px; color: #171922; }
+.privacy p, .privacy li { font-size: 14px; color: #3d4152; }
+.privacy ul { margin: 0; padding-left: 20px; }
+.privacy > a, .login-privacy a { color: #5b3fd1; }
+.privacy > a { margin-top: 16px; }
+.login-privacy { margin-top: 14px; text-align: center; font-size: 13px; }
