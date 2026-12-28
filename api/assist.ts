@@ -49,6 +49,16 @@ export function groundingRule(hasDocument: boolean): string {
   return ` The user has shared their own documents (marked [File: ...] or FILE EXCERPT). For any question they could cover, answer from those documents first; where a document and your general knowledge differ, follow the document and say they differ. When the answer is in a document, end it with "Source: " then the file name and the section, page or a short phrase from the passage you used. A question that has nothing to do with the documents (everyday or general knowledge) is answered normally, with no mention of the documents and no label unless you are unsure. Only when a question is about the documents' subject but they do not cover it, begin that answer with **Not in your document. My best guess:** instead. Never name a source you did not actually find the answer in. You may only see parts of a long document, so say "not found in the parts I can see" rather than claiming it is absent.` + honest
 }
 
+// The model has no clock, and times printed on web pages are stale, so the real time is given to it.
+export function clockRule(zone: unknown, now = new Date()): string {
+  let tz = 'Africa/Nairobi'
+  try { if (typeof zone === 'string' && zone) { new Intl.DateTimeFormat('en-GB', { timeZone: zone }); tz = zone } } catch { /* unknown zone: keep Kenya */ }
+  const at = (timeZone: string) => now.toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true, timeZone })
+  return ` The exact time right now is ${at(tz)} where the user is (${tz}), ${at('Africa/Nairobi')} in Kenya, and ${at('UTC')} UTC. For any question about the current time, work from these, always saying AM or PM. Never take the current time from web results, documents or earlier answers, and correct an earlier answer that gave a different time.`
+}
+// a plain "what time is it" needs no web search
+export const isClockQuestion = (m: string) => /\b(what('?s| is)? (the )?(current )?time|what time is it|time (is it )?(now|in [a-z ]+ now))\b/i.test(m) && !/\b(match|game|show|open|close|start|end|kick ?off|flight|zone to)\b/i.test(m)
+
 const SECTION_RULE = (i: number, n: number) =>
   ` IMPORTANT: this is part ${i} of ${n} of a long file, so do not reply to the user. Instead write a faithful digest of this part only, in up to 500 words: its main topics, key facts, figures and definitions, and every question or exercise it contains, quoted in full. No introduction.`
 const DIGEST_RULE =
@@ -628,7 +638,7 @@ export default async function handler(req: any, res: any) {
   const studyCount = Math.min(20, Math.max(3, Math.round(Number(body?.count)) || (studyKind === 'cards' ? 12 : 8)))
   let system = task === 'study'
     ? (studyKind === 'cards' ? STUDY_CARDS(studyCount) : STUDY_QUIZ(studyCount))
-    : cfg.system(mode, style, context, today) + (task === 'assist' || task === 'image' || (task === 'file' && !section) ? groundingRule(task !== 'file' && notes.some(n => n.kind === 'file' || n.content.startsWith('[File: '))) : '') + langHint + (task === 'file' && section ? SECTION_RULE(section.i, section.n) : '') + (task === 'file' && isDigest ? DIGEST_RULE : '')
+    : cfg.system(mode, style, context, today) + (task === 'assist' || task === 'image' || (task === 'file' && !section) ? groundingRule(task !== 'file' && notes.some(n => n.kind === 'file' || n.content.startsWith('[File: '))) : '') + (task === 'assist' || task === 'image' ? clockRule(req.body?.timeZone) : '') + langHint + (task === 'file' && section ? SECTION_RULE(section.i, section.n) : '') + (task === 'file' && isDigest ? DIGEST_RULE : '')
 
   const chain: Brain = cfg.fastOnly ? 'fast' : brain
   const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...MODELS[chain]] : MODELS[chain]
@@ -646,7 +656,7 @@ export default async function handler(req: any, res: any) {
   const stop = new AbortController() // fired when a backup answers first, so Gemini stops working
   // Web: the question needs current facts, or the user switched Web on. With a Tavily key the results come first and go to every model.
   const forceWeb = body?.web === true
-  const wantsWeb = task === 'assist' && (forceWeb || needsSearch(latestMessage))
+  const wantsWeb = task === 'assist' && !isClockQuestion(latestMessage) && (forceWeb || needsSearch(latestMessage))
   const plan = planSearch(latestMessage)
   // only a follow-up that names no topic of its own ("and then?", "what about it") borrows the message before it
   const vague = !plan.site && /\b(it|that|this|they|them|he|she|those|more|then)\b/i.test(latestMessage)
