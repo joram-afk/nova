@@ -37,6 +37,7 @@ const SettingsPage = lazy(() => import('./Settings'))
 const Study = lazy(() => import('./Study'))
 const SkillsPanel = lazy(() => import('./Skills').then(m => ({ default: m.SkillsPanel })))
 const SnipOverlay = lazy(() => import('./Snip').then(m => ({ default: m.SnipOverlay })))
+const MAX_ATTACHMENTS = 20
 const loadExporter = () => import('./lib/exporter') // the Word and PDF writers
 const waiting = <div className="lazy-wait" role="status">Loading…</div>
 import { LANGS, QUICK, QUICK_KEYS, buildContext, loadLang, saveLang, srLang } from './lib/prep'
@@ -366,11 +367,34 @@ function App() {
     if (kind === 'txt') { await exportTxt(); return }
     try {
       const { buildDocx, buildPdf, exportFileName, sessionBlocks } = await loadExporter()
-      const blocks = sessionBlocks(active.title, `${active.mode} · ${new Date(active.created_at).toLocaleString()}`, notes)
+      const pictures = kind === 'pdf' ? await exportPictures(notes) : undefined
+      const blocks = sessionBlocks(active.title, `${active.mode} · ${new Date(active.created_at).toLocaleString()}`, notes, pictures)
       const bytes = kind === 'docx' ? buildDocx(blocks) : buildPdf(blocks, active.title)
       downloadBlob(new Blob([bytes as BlobPart], { type: kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf' }), exportFileName(active.title, kind))
       flash(kind === 'docx' ? 'Word document saved' : 'PDF saved')
     } catch { setError('Could not make that file. Try the plain text export.') }
+  }
+  // the pictures behind this chat's image and file notes, shrunk to JPEG so the PDF stays a sensible size
+  async function exportPictures(list: Note[]) {
+    const out = new Map<string, { data: Uint8Array; w: number; h: number }>()
+    for (const n of list) {
+      if (n.kind === 'ai' || n.kind === 'transcript' || !(parseImageNote(n.content) || parseFileNote(n.content))) continue
+      try {
+        const stored = await fileStore.load(String(n.id))
+        if (!stored?.blob.type.startsWith('image/')) continue
+        const bitmap = await createImageBitmap(stored.blob)
+        const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+        const ctx = canvas.getContext('2d')!
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height) // see-through pictures print on white
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+        bitmap.close()
+        const jpeg = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.82))
+        if (jpeg) out.set(String(n.id), { data: new Uint8Array(await jpeg.arrayBuffer()), w: canvas.width, h: canvas.height })
+      } catch { /* a picture that cannot be opened is listed by name only */ }
+    }
+    return out
   }
   async function loadNotes(id: string) {
     const { data, error } = await supabase.from('notes').select('id,content,kind,created_at')
@@ -763,7 +787,7 @@ function App() {
     if (refusal) { setError(refusal); return }
     if (kind === 'audio' && f.size > MAX_AUDIO_BYTES) { setError('That audio file is too long. NOVA can transcribe clips up to about 3 MB, roughly 3 minutes.'); return }
     if (kind !== 'image' && kind !== 'audio' && f.size > MAX_FILE_BYTES) { setError('That file is too large. The limit is 25 MB.'); return }
-    if (attachRef.current.length >= 5) { setError('You can attach up to 5 files at a time.'); return }
+    if (attachRef.current.length >= MAX_ATTACHMENTS) { setError(`You can attach up to ${MAX_ATTACHMENTS} files at a time.`); return }
     const id = Math.random().toString(36).slice(2)
     setAttach(list => [...list, { id, file: f, kind, status: 'loading' }])
     void prepareAttachment(id, f, kind)

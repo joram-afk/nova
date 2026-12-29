@@ -77,3 +77,6 @@
 .snip-actions button { padding: 9px 16px; background: #161a24; border: 1px solid #2a2f3b; border-radius: 999px; color: #e6e7ee; font: inherit; font-size: 14px; cursor: pointer; }
 .snip-actions button.primary { background: #a991ff; border-color: #a991ff; color: #171321; font-weight: 600; }
 .snip-actions button:disabled { opacity: .45; cursor: default; }
+
+/* many thumbnails scroll sideways instead of widening the message box */
+.dock { grid-template-columns: minmax(0, 1fr); }
