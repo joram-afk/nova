@@ -12,6 +12,7 @@ export type Block =
   | { type: 'item'; runs: Run[]; marker: string; depth: number }
   | { type: 'code'; lines: string[] }
   | { type: 'rule' }
+  | { type: 'image'; data: Uint8Array; w: number; h: number } // a JPEG, size in pixels
 
 const plain = (text: string): Run[] => [{ text }]
 
@@ -69,23 +70,25 @@ export function markdownToBlocks(md: string): Block[] {
   return blocks
 }
 
-export interface ExportNote { kind: string; content: string }
+export interface ExportNote { kind: string; content: string; id?: string | number }
+export type Pictures = Map<string, { data: Uint8Array; w: number; h: number }>
 
 // A whole session: title, when it was, then every note with who said it. Shared files and photos are listed by name,
 // not copied in full, so an export stays readable.
-export function sessionBlocks(title: string, meta: string, notes: ExportNote[]): Block[] {
+export function sessionBlocks(title: string, meta: string, notes: ExportNote[], pictures?: Pictures): Block[] {
   const out: Block[] = [{ type: 'title', runs: plain(title) }, { type: 'meta', runs: plain(meta) }]
   const label = (t: string) => out.push({ type: 'label', runs: plain(t) })
+  const picture = (n: ExportNote) => { const p = pictures?.get(String(n.id)); if (p) out.push({ type: 'image', ...p }) }
   for (const n of notes) {
     if (n.kind === 'ai') { label('NOVA'); out.push(...markdownToBlocks(n.content)); continue }
     if (n.kind === 'screen') {
       const f = parseFileNote(n.content)
-      if (f) { label('File'); out.push({ type: 'para', runs: plain([f.name, f.shown].filter(Boolean).join(' · ')) }); continue }
+      if (f) { label('File'); out.push({ type: 'para', runs: plain([f.name, f.shown].filter(Boolean).join(' · ')) }); picture(n); continue }
       label('On screen'); out.push(...markdownToBlocks(n.content)); continue
     }
     if (n.kind === 'transcript') { label('Heard'); out.push({ type: 'para', runs: plain(n.content) }); continue }
     const img = parseImageNote(n.content)
-    if (img) { label('Image'); out.push({ type: 'para', runs: plain(img.name) }); continue }
+    if (img) { label('Image'); out.push({ type: 'para', runs: plain(img.name) }); picture(n); continue }
     label('You')
     for (const p of n.content.replace(/\r/g, '').split(/\n+/)) if (p.trim()) out.push({ type: 'para', runs: plain(p) })
   }
@@ -140,6 +143,7 @@ function wBlock(b: Block): string {
     case 'para': return `<w:p>${wRuns(b.runs)}</w:p>`
     case 'item': return `<w:p><w:pPr><w:spacing w:after="60"/><w:ind w:left="${360 * (b.depth + 1)}" w:hanging="280"/></w:pPr><w:r><w:t xml:space="preserve">${esc(b.marker)}</w:t></w:r><w:r><w:tab/></w:r>${wRuns(b.runs)}</w:p>`
     case 'code': return b.lines.map(l => `<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="120"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="19"/></w:rPr><w:t xml:space="preserve">${esc(l)}</w:t></w:r></w:p>`).join('')
+    case 'image': return '' // pictures go into the PDF only
     case 'rule': return '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="BBBBBB"/></w:pBdr></w:pPr></w:p>'
   }
 }
@@ -197,7 +201,7 @@ function charWidth(ch: string, font: FontId): number {
 const textWidth = (t: string, font: FontId, size: number) => { let w = 0; for (const ch of t) w += charWidth(ch, font); return (w * size) / 1000 }
 
 interface Seg { text: string; font: FontId; size: number; gray: number }
-interface Line { segs: Seg[]; x: number; leading: number; before: number; code?: boolean; rule?: boolean; keep?: boolean }
+interface Line { segs: Seg[]; x: number; leading: number; before: number; code?: boolean; rule?: boolean; keep?: boolean; image?: { n: number; w: number; h: number } }
 
 const PAGE = { w: 595.28, h: 841.89, margin: 56 }
 
@@ -239,6 +243,7 @@ function wrap(runs: Run[], size: number, width: number, baseFont: FontId, gray: 
 }
 
 function layout(blocks: Block[]): Line[] {
+  let images = 0
   const width = PAGE.w - PAGE.margin * 2
   const out: Line[] = []
   const push = (segLines: Seg[][], x: number, leading: number, before: number, extra: Partial<Line> = {}) =>
@@ -263,6 +268,9 @@ function layout(blocks: Block[]): Line[] {
         const safe = pdfSafe(l)
         for (let i = 0; i === 0 || i < safe.length; i += per) out.push({ segs: [{ text: safe.slice(i, i + per), font: 2, size: 9, gray: 0.1 }], x: 6, leading: 12, before: li === 0 && i === 0 ? 5 : 0, code: true })
       })
+    } else if (b.type === 'image') {
+      const scale = Math.min(width / b.w, 340 / b.h, 1)
+      out.push({ segs: [], x: 0, leading: b.h * scale, before: 6, image: { n: images++, w: b.w * scale, h: b.h * scale } })
     } else out.push({ segs: [], x: 0, leading: 8, before: 6, rule: true })
   }
   return out
@@ -286,6 +294,7 @@ export function buildPdf(blocks: Block[], title = ''): Uint8Array {
     const ops = pages[pages.length - 1]
     if (!sameRow) y -= ln.before + ln.leading
     const base = y + (sameRow ? 0 : 0)
+    if (ln.image) { ops.push(`q ${num(ln.image.w)} 0 0 ${num(ln.image.h)} ${num(PAGE.margin)} ${num(base)} cm /Im${ln.image.n} Do Q`); continue }
     if (ln.rule) { ops.push(`0.75 G 0.6 w ${num(PAGE.margin)} ${num(base + 3)} m ${num(PAGE.w - PAGE.margin)} ${num(base + 3)} l S`); continue }
     if (ln.code) ops.push(`0.95 g ${num(PAGE.margin)} ${num(base - 3)} ${num(PAGE.w - PAGE.margin * 2)} ${num(ln.leading)} re f`)
     let x = PAGE.margin + ln.x
@@ -304,11 +313,17 @@ export function buildPdf(blocks: Block[], title = ''): Uint8Array {
   add('') // pages, filled in below
   const fonts = ['Helvetica', 'Helvetica-Bold', 'Courier', 'Helvetica-Oblique'].map(f => add(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`))
   const info = add(`<< /Title ${pdfStr(pdfSafe(title).slice(0, 120))} /Producer (NOVA Copilot) >>`)
+  const pictures = blocks.flatMap(b => b.type === 'image' ? [b] : []).map(p => {
+    let bytes = ''
+    for (let i = 0; i < p.data.length; i += 8192) bytes += String.fromCharCode(...p.data.subarray(i, i + 8192))
+    return add(`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.data.length} >>\nstream\n${bytes}\nendstream`)
+  })
+  const xobjects = pictures.length ? ` /XObject << ${pictures.map((id, i) => `/Im${i} ${id} 0 R`).join(' ')} >>` : ''
   const kids: number[] = []
   for (const ops of pages) {
     const stream = ops.join('\n')
     const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
-    kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << ${fonts.map((f, i) => `/F${i + 1} ${f} 0 R`).join(' ')} >> >> /Contents ${content} 0 R >>`))
+    kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << ${fonts.map((f, i) => `/F${i + 1} ${f} 0 R`).join(' ')} >>${xobjects} >> /Contents ${content} 0 R >>`))
   }
   objs[1] = `<< /Type /Pages /Kids [${kids.map(k => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`
   let pdf = '%PDF-1.4\n'
