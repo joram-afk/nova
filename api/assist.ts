@@ -59,6 +59,20 @@ export function clockRule(zone: unknown, now = new Date()): string {
 // a plain "what time is it" needs no web search
 export const isClockQuestion = (m: string) => /\b(what('?s| is)? (the )?(current )?time|what time is it|time (is it )?(now|in [a-z ]+ now))\b/i.test(m) && !/\b(match|game|show|open|close|start|end|kick ?off|flight|zone to)\b/i.test(m)
 
+// Questions worth more thinking time. Everyday chat stays quick.
+export const isHard = (m: string) =>
+  /\b(why|how (do|does|can|would|should|much|many)|explain|compare|difference|solve|calculate|prove|derive|analy[sz]e|evaluate|debug|error|code|function|algorithm|equation|quiz|which (of|option|answer)|correct answer|step by step|plan|design|decide|pros and cons|think)\b/i.test(m)
+  || /\d\s*[-+*\/^=%]\s*\d/.test(m) || m.trim().split(/\s+/).length > 40
+export const THINK_RULE = ' This question needs care. Before answering, work out what is really being asked, reason through it step by step, and check the result: redo any calculation, test each option in a multiple-choice question against the others, and look for a case that would prove you wrong. Then give the answer first, followed by only the reasoning the person needs.'
+
+// What the app can draw or run, so the model writes it in the right form.
+export const TOOLS_RULE = ' The app can show some things for the person. Use these only when they ask for them or they clearly help.'
+  + ' Chart: a ```chart block holding only JSON like {"type":"bar","title":"Sales","labels":["Jan","Feb"],"series":[{"name":"2026","data":[3,5]}]} (type is bar, line or pie). Never invent the numbers.'
+  + ' Flowchart or diagram: a ```flow block with one step per line, written as From -> To: optional label. Do not use mermaid.'
+  + ' Web page or small tool: one complete ```html block with its CSS and JavaScript inside and nothing loaded from the internet; the person can run it.'
+  + ' Calculation worth checking: a short ```javascript block that prints with console.log; the person taps Run code to see the result, so never claim you ran it yourself.'
+  + ' Spreadsheet: a markdown table or a ```csv block, which the person can download as Excel. Any answer can be downloaded as a Word file with the Word button.'
+
 const SECTION_RULE = (i: number, n: number) =>
   ` IMPORTANT: this is part ${i} of ${n} of a long file, so do not reply to the user. Instead write a faithful digest of this part only, in up to 500 words: its main topics, key facts, figures and definitions, and every question or exercise it contains, quoted in full. No introduction.`
 const DIGEST_RULE =
@@ -638,12 +652,15 @@ export default async function handler(req: any, res: any) {
   const studyCount = Math.min(20, Math.max(3, Math.round(Number(body?.count)) || (studyKind === 'cards' ? 12 : 8)))
   let system = task === 'study'
     ? (studyKind === 'cards' ? STUDY_CARDS(studyCount) : STUDY_QUIZ(studyCount))
-    : cfg.system(mode, style, context, today) + (task === 'assist' || task === 'image' || (task === 'file' && !section) ? groundingRule(task !== 'file' && notes.some(n => n.kind === 'file' || n.content.startsWith('[File: '))) : '') + (task === 'assist' || task === 'image' ? clockRule(req.body?.timeZone) : '') + langHint + (task === 'file' && section ? SECTION_RULE(section.i, section.n) : '') + (task === 'file' && isDigest ? DIGEST_RULE : '')
+    : cfg.system(mode, style, context, today) + (task === 'assist' || task === 'image' || (task === 'file' && !section) ? groundingRule(task !== 'file' && notes.some(n => n.kind === 'file' || n.content.startsWith('[File: '))) : '') + (task === 'assist' || task === 'image' ? clockRule(req.body?.timeZone) + TOOLS_RULE : '') + langHint + (task === 'file' && section ? SECTION_RULE(section.i, section.n) : '') + (task === 'file' && isDigest ? DIGEST_RULE : '')
 
   const chain: Brain = cfg.fastOnly ? 'fast' : brain
   const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...MODELS[chain]] : MODELS[chain]
-  const level = chain === 'smart' ? 'medium' : 'low'
-  const limit = task === 'file' ? 52000 : cfg.long ? 35000 : brain === 'smart' ? 25000 : 18000
+  // screenshots are often exam or work questions, so they get the extra care too
+  const deep = chain === 'smart' && (task === 'image' || (task === 'assist' && isHard(latestMessage)))
+  if (deep) system += THINK_RULE
+  const level = deep ? 'high' : chain === 'smart' ? 'medium' : 'low'
+  const limit = task === 'file' ? 52000 : deep ? 45000 : cfg.long ? 35000 : brain === 'smart' ? 25000 : 18000
   const fileFor = (limit: number, contextChars: number) =>
     `FILE: ${fileName}\n----- start of file -----\n${fileText.slice(0, limit)}${fileText.length > limit ? '\n[... the rest of the file was cut ...]' : ''}\n----- end of file -----\n\n` +
     (text.trim() ? `Conversation so far (context only):\n${text.slice(-contextChars)}\n\n` : '') + 'Now respond to the file.'
@@ -685,7 +702,7 @@ export default async function handler(req: any, res: any) {
         systemInstruction: { parts: [{ text: search ? system + SEARCH_RULE : code ? system + CODE_RULE : system }] },
         contents: [{ role: 'user', parts }],
         ...(search ? { tools: [{ google_search: {} }] } : code ? { tools: [{ code_execution: {} }] } : {}),
-        generationConfig: { maxOutputTokens: cfg.tokens, ...(cfg.json ? { responseMimeType: 'application/json' } : {}), ...(thinking ? { thinkingConfig: { thinkingLevel: level } } : {}) }
+        generationConfig: { maxOutputTokens: deep ? Math.max(cfg.tokens, 8192) : cfg.tokens, ...(cfg.json ? { responseMimeType: 'application/json' } : {}), ...(thinking ? { thinkingConfig: { thinkingLevel: level } } : {}) }
       })
     })
 
@@ -766,7 +783,7 @@ export default async function handler(req: any, res: any) {
   // Live answers: if Gemini has not replied after a few seconds, ask a backup provider as well and use whichever
   // answers first. A slow or stuck Gemini then costs a few seconds instead of half a minute.
   const hedgeMs = canBackup && !geminiCooling && (task === 'assist' || task === 'learn')
-    ? (Number(process.env.NOVA_HEDGE_MS) || (brain === 'smart' ? 9000 : 5000)) + (wantsSearch ? 6000 : 0)
+    ? (deep ? 25000 : Number(process.env.NOVA_HEDGE_MS) || (brain === 'smart' ? 9000 : 5000)) + (wantsSearch ? 6000 : 0)
     : 0
   let backupsTried = geminiCooling
   let hit: Hit | null = null
