@@ -9,6 +9,8 @@ import rehypeHighlight from 'rehype-highlight'
 import 'katex/dist/katex.min.css'
 import './rich.css'
 import { normalizeMath } from './lib/markdown'
+import { Chart, ExcelButton, Flow, Preview, RunCode, TableBox } from './Blocks'
+import { parseChart, parseFlow } from './lib/blocks'
 
 // The plain text inside a block of rendered code, for the Copy button.
 function textOf(node: ReactNode): string {
@@ -30,18 +32,29 @@ function CodeBlock({ children }: { children?: ReactNode }) {
       setTimeout(() => setCopied(false), 1500)
     } catch { /* clipboard blocked */ }
   }
+  // some block types are drawn or can be used, not just read
+  const source = textOf(children).replace(/\n$/, '')
+  if (lang === 'chart') { const spec = parseChart(source); if (spec) return <Chart spec={spec} /> }
+  if (lang === 'flow') { const edges = parseFlow(source); if (edges.length) return <Flow edges={edges} /> }
+  const tool = lang === 'html' ? <Preview code={source} />
+    : lang === 'js' || lang === 'javascript' ? <RunCode code={source} />
+    : lang === 'csv' ? <ExcelButton csv={source} /> : null
+
   return (
+    <>
     <div className="code-block">
       <div className="code-head"><span>{lang || 'code'}</span><button onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
       <pre>{children}</pre>
     </div>
+    {tool}
+    </>
   )
 }
 
 const components = {
   pre: CodeBlock,
   // wide tables scroll sideways inside their own box instead of stretching the page
-  table: ({ children }: { children?: ReactNode }) => <div className="md-table"><table>{children}</table></div>,
+  table: TableBox,
   a: ({ href, children }: { href?: string; children?: ReactNode }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
 } as unknown as Components
 

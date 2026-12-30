@@ -1,0 +1,15 @@
+.nova-tools { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 6px 0 10px; }
+.nova-tools button { min-height: 36px; padding: 0 14px; border: 1px solid rgba(128,128,140,.5); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.nova-preview { width: 100%; height: 360px; border: 1px solid rgba(128,128,140,.5); border-radius: 12px; background: #fff; }
+.nova-output { width: 100%; box-sizing: border-box; max-height: 240px; overflow: auto; margin: 0; padding: 10px; border-radius: 10px; background: rgba(128,128,140,.15); white-space: pre-wrap; font-size: 13px; }
+.nova-chart { margin: 8px 0; }
+.nova-chart figcaption { font-weight: 600; margin-bottom: 6px; }
+.nova-chart svg { width: 100%; max-height: 240px; }
+.nova-chart table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.nova-chart th { text-align: left; font-weight: 500; } .nova-chart td { text-align: right; }
+.nova-chart i, .nova-key i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+.nova-key { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; }
+.nova-flow, .nova-step { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.nova-flow { margin: 10px 0; }
+.nova-step b { padding: 8px 14px; border: 1px solid #8b6cf6; border-radius: 10px; font-weight: 500; text-align: center; }
+.nova-step span { opacity: .75; font-size: 13px; }

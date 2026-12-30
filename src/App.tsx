@@ -396,6 +396,12 @@ function App() {
     }
     return out
   }
+  async function answerToWord(text: string) {
+    try {
+      const { buildDocx, markdownToBlocks } = await loadExporter()
+      downloadBlob(new Blob([buildDocx(markdownToBlocks(text)) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), 'nova-answer.docx')
+    } catch { setError('Could not make that file.') }
+  }
   async function loadNotes(id: string) {
     const { data, error } = await supabase.from('notes').select('id,content,kind,created_at')
       .eq('session_id', id).order('created_at', { ascending: true })
@@ -1277,6 +1283,7 @@ function App() {
       {notes.map(n => n.kind === 'ai' ? (
         <div className="bubble ai" key={n.id}>
           <div className="meta">NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button>
+            {n.id !== typingId && <button type="button" className="copy act" onClick={() => void answerToWord(n.content)}>Word</button>}
             {n.id !== typingId && <ReadAloud text={n.content} lang={chatLang} />}
             {n.id === latestAi?.id && n.id === notes[notes.length - 1]?.id && n.id !== typingId && <button type="button" className="copy act" disabled={aiBusy} onClick={() => void runAsk(null, n.id)}>Regenerate</button>}
           </div>{n.id === typingId ? renderAi(fixPartial(typed)) : <RichText text={n.content} fallback={renderAi(n.content)} />}
