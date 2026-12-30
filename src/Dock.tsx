@@ -138,11 +138,11 @@ export default function Dock(p: Props) {
                 <div className="menu-backdrop" onClick={() => setPlusOpen(false)} />
                 <div className="plus-menu" role="menu">
                   <label className="plus-item" role="menuitem">
-                    <span className="ico"><Icon name="image" /></span>Photo or screenshot
+                    <span className="ico"><Icon name="image" /></span>Gallery 
                     <input type="file" hidden multiple accept="image/*" onChange={e => { const fs = Array.from(e.target.files ?? []); setPlusOpen(false); fs.forEach(f => p.onFile(f)); e.target.value = '' }} />
                   </label>
                   <label className="plus-item" role="menuitem">
-                    <span className="ico"><Icon name="file" /></span>Document or file
+                    <span className="ico"><Icon name="file" /></span>file
                     <input type="file" hidden multiple onChange={e => { const fs = Array.from(e.target.files ?? []); setPlusOpen(false); fs.forEach(f => p.onFile(f)); e.target.value = '' }} />
                   </label>
                   {webcam ? (
