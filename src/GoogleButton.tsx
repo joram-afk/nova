@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { supabase } from './lib/supabase'
 import { signInWithGoogle } from './lib/account'
 import { LoadButton } from './Spinner'
@@ -34,6 +35,7 @@ export default function GoogleButton({ onError }: { onError: (m: string) => void
   const report = useRef(onError)
   report.current = onError
   const [fallback, setFallback] = useState(!clientId)
+  const [signingIn, setSigningIn] = useState(false) // stays up until the app takes over the screen
 
   useEffect(() => {
     if (!clientId) return
@@ -48,8 +50,11 @@ export default function GoogleButton({ onError }: { onError: (m: string) => void
           nonce: nonce.hashed,
           callback: async (r: { credential: string }) => {
             report.current('')
-            const { error } = await supabase.auth.signInWithIdToken({ provider: 'google', token: r.credential, nonce: nonce.raw })
-            if (error) report.current(error.message)
+            setSigningIn(true)
+            try {
+              const { error } = await supabase.auth.signInWithIdToken({ provider: 'google', token: r.credential, nonce: nonce.raw })
+              if (error) { setSigningIn(false); report.current(error.message) }
+            } catch (e) { setSigningIn(false); report.current(e instanceof Error ? e.message : 'Google sign-in failed') }
           }
         })
         google.renderButton(el, { type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', logo_alignment: 'center', width: Math.min(400, el.clientWidth) })
@@ -58,6 +63,11 @@ export default function GoogleButton({ onError }: { onError: (m: string) => void
     return () => { closed = true }
   }, [clientId])
 
-  if (!fallback) return <div className="login-gsi" ref={holder} />
+  if (!fallback) return (
+    <>
+      <div className="login-gsi" ref={holder} />
+      {signingIn && createPortal(<div className="signing" role="status"><i />Signing you in…</div>, document.body)}
+    </>
+  )
   return <LoadButton className="login-google" onClick={async () => { onError(''); const m = await signInWithGoogle(); if (m) onError(m) }}>Continue with Google</LoadButton>
 }

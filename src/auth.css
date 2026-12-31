@@ -32,3 +32,6 @@
 .privacy > a, .login-privacy a { color: #5b3fd1; }
 .privacy > a { margin-top: 16px; }
 .login-privacy { margin-top: 14px; text-align: center; font-size: 13px; }
+.signing { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: #eeecfb; color: #171922; font-weight: 600; }
+.signing i { width: 36px; height: 36px; border: 4px solid #d5cdf7; border-top-color: #5b3fd1; border-radius: 50%; animation: signing .8s linear infinite; }
+@keyframes signing { to { transform: rotate(360deg); } }
