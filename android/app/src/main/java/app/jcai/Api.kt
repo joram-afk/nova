@@ -1,1 +1,102 @@
+package app.jcai
 
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.TimeZone
+
+private const val DB = "https://xgmzmswixpgpketgxbwr.supabase.co"
+private const val SITE = "https://joecopilot.vercel.app"
+
+data class Chat(val id: String, val title: String)
+data class Note(val kind: String, val content: String)
+
+/** The same accounts, chats and AI server as the website. All calls block, so run them off the main thread. */
+class Api(context: Context) {
+    private val store = context.getSharedPreferences("auth", Context.MODE_PRIVATE)
+    val signedIn get() = store.contains("access")
+
+    private fun call(method: String, url: String, body: String?, token: String?): Pair<Int, String> {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 20_000
+        c.readTimeout = 90_000
+        c.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+        c.setRequestProperty("Content-Type", "application/json")
+        c.setRequestProperty("Prefer", "return=representation")
+        if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
+        return try {
+            if (body != null) {
+                c.doOutput = true
+                c.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = c.responseCode
+            val stream = if (code < 400) c.inputStream else c.errorStream
+            code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun fail(code: Int, text: String): Nothing {
+        val j = runCatching { JSONObject(text) }.getOrNull()
+        val message = listOf("error_description", "msg", "message", "error")
+            .firstNotNullOfOrNull { k -> j?.optString(k)?.takeIf { it.isNotBlank() } }
+        error(message ?: "Request failed ($code)")
+    }
+
+    private fun token(grant: String, body: JSONObject) {
+        val (code, text) = call("POST", "$DB/auth/v1/token?grant_type=$grant", body.toString(), null)
+        if (code >= 400) fail(code, text)
+        val j = JSONObject(text)
+        store.edit().putString("access", j.getString("access_token")).putString("refresh", j.getString("refresh_token")).apply()
+    }
+
+    fun signIn(email: String, password: String) =
+        token("password", JSONObject().put("email", email.trim()).put("password", password))
+
+    fun signOut() = store.edit().clear().apply()
+
+    /** A signed-in request. An expired sign-in is renewed once. */
+    private fun authed(method: String, url: String, body: String? = null): String {
+        var (code, text) = call(method, url, body, store.getString("access", null))
+        if (code == 401) {
+            token("refresh_token", JSONObject().put("refresh_token", store.getString("refresh", "")))
+            call(method, url, body, store.getString("access", null)).let { code = it.first; text = it.second }
+        }
+        if (code >= 400) fail(code, text)
+        return text
+    }
+
+    private fun <T> list(text: String, item: (JSONObject) -> T): List<T> {
+        val a = JSONArray(text)
+        return List(a.length()) { item(a.getJSONObject(it)) }
+    }
+
+    fun chats() = list(authed("GET", "$DB/rest/v1/sessions?select=id,title&order=created_at.desc")) {
+        Chat(it.getString("id"), it.getString("title"))
+    }
+
+    fun notes(chat: String) = list(authed("GET", "$DB/rest/v1/notes?select=kind,content&session_id=eq.$chat&order=created_at.asc")) {
+        Note(it.getString("kind"), it.getString("content"))
+    }
+
+    fun newChat(title: String): Chat {
+        val body = JSONObject().put("title", title.take(48)).put("mode", "Meeting")
+        val j = JSONArray(authed("POST", "$DB/rest/v1/sessions", body.toString())).getJSONObject(0)
+        return Chat(j.getString("id"), j.getString("title"))
+    }
+
+    fun save(chat: String, note: Note) {
+        authed("POST", "$DB/rest/v1/notes", JSONObject().put("session_id", chat).put("kind", note.kind).put("content", note.content).toString())
+    }
+
+    fun ask(history: List<Note>): String {
+        val notes = JSONArray()
+        history.takeLast(20).forEach { notes.put(JSONObject().put("kind", it.kind).put("content", it.content)) }
+        val body = JSONObject().put("mode", "Meeting").put("notes", notes).put("style", "short").put("timeZone", TimeZone.getDefault().id)
+        return JSONObject(authed("POST", "$SITE/api/assist", body.toString())).getString("text")
+    }
+}
