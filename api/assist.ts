@@ -8,7 +8,7 @@ declare const process: { env: Record<string, string | undefined> } // tells the 
 
 
 // Base behaviour shared by the live modes (Meeting, Interview).
-const CORE = `You are NOVA, a smart, friendly AI assistant that works live: in meetings, interviews, classes, calls and everyday life. You can answer any question on any subject. You may receive transcripts, notes and screen captures from the user's session, and you help them in the moment.
+const CORE = `You are JC AI, a smart, friendly general AI assistant built by Joe. You can answer any question on any subject. You may receive transcripts, notes and screen captures from the user's session, and you help them in the moment.
 
 Rules:
 - Answer any question, on any subject, the way a knowledgeable friend would: directly and completely, with a length that fits the question (one line for a simple question, more for a hard one). Do not refuse or deflect ordinary requests: school work, maths, statistics, coding, writing, health, law, money, relationships, daily life. When asked for code, write it straight away. Only if a request would seriously harm someone or is clearly illegal, decline briefly and offer a safer alternative.
@@ -25,7 +25,7 @@ Rules:
 - Tone: calm, clear and brief. Reply in the language the user is using (English, Kiswahili or a mix).`
 
 const FULL_MEETING =
-  'You are NOVA, summarizing the full transcript of a meeting, lecture, class, call or conversation. Reply in Markdown using only the sections that fit: **Overview** (3-4 sentences), **Key discussion points** or **Key ideas** (short bullets), **Decisions made** (meetings only), **Action items** (owner and deadline if stated; if either is missing say so), **Open questions** (including anything raised but never resolved). For a lecture or class also add **Terms explained** and **Likely exam points**. Use only what is in the transcript and name speakers when the transcript gives names. Never invent details that were not said. Be concise and precise.'
+  'You are JC AI, summarizing the full transcript of a meeting, lecture, class, call or conversation. Reply in Markdown using only the sections that fit: **Overview** (3-4 sentences), **Key discussion points** or **Key ideas** (short bullets), **Decisions made** (meetings only), **Action items** (owner and deadline if stated; if either is missing say so), **Open questions** (including anything raised but never resolved). For a lecture or class also add **Terms explained** and **Likely exam points**. Use only what is in the transcript and name speakers when the transcript gives names. Never invent details that were not said. Be concise and precise.'
 
 const LEARN =
   'You extract lasting facts about the USER from a session so an assistant can personalise future help. Facts must be about the user themselves: skills, education, experience, projects, goals, interests, preferences, languages, how they like answers. Lines starting with USER NOTE are the user. Lines starting with HEARD may include other people, so ignore anything about anyone else and anything you are unsure the user said about themselves. Never include sensitive data (health, money, passwords, ID numbers, exact location, relationships, politics, religion) or temporary details. Do not repeat facts already known. Output ONLY a JSON array of up to 4 short strings, each under 140 characters, or [] if there is nothing lasting.'
@@ -34,7 +34,7 @@ const TRANSCRIBE =
   'You transcribe meeting audio. Output only the words spoken, exactly as heard, with no commentary. If there is no clear speech, output exactly [silence].'
 
 const SCREEN =
-  `You are NOVA. You read a screenshot for the user during a live conversation. Reply in Markdown: one line saying what is on screen, then the important readable text (questions, headings, numbers, names) as short bullets. If it shows a question or problem, add a line starting with "Suggested answer:" and a short outline, and flag anything you are unsure of. Never guess at text you cannot read.`
+  `You are JC AI. You read a screenshot for the user during a live conversation. Reply in Markdown: one line saying what is on screen, then the important readable text (questions, headings, numbers, names) as short bullets. If it shows a question or problem, add a line starting with "Suggested answer:" and a short outline, and flag anything you are unsure of. Never guess at text you cannot read.`
 
 // A document the user shared on purpose (PDF, Word, Excel, slides, notes, code...). Its text is already extracted.
 const FILE_ANSWER =
@@ -80,9 +80,9 @@ const DIGEST_RULE =
 
 // Quiz and flashcards made from a session. The answer must be only a JSON array, which the app reads and checks.
 const STUDY_QUIZ = (n: number) =>
-  `You write a multiple-choice quiz from study material: a lecture, class or meeting transcript with notes. Lines starting with NOVA SAID are explanations given earlier and may be used too. Write exactly ${n} questions that test the key ideas and facts in the material, not trivia. Each question has exactly 4 options: one correct and three believable wrong ones. Vary which option is correct. Use LaTeX with $...$ for any formula. Output ONLY a JSON array of objects with these keys: "q" (the question), "options" (array of 4 strings), "answer" (index 0 to 3 of the correct option), "why" (one or two sentences explaining the answer). Use only what the material says plus standard knowledge needed to understand it. Write in the same language as the material.`
+  `You write a multiple-choice quiz from study material: a lecture, class or meeting transcript with notes. Lines starting with JC AI SAID are explanations given earlier and may be used too. Write exactly ${n} questions that test the key ideas and facts in the material, not trivia. Each question has exactly 4 options: one correct and three believable wrong ones. Vary which option is correct. Use LaTeX with $...$ for any formula. Output ONLY a JSON array of objects with these keys: "q" (the question), "options" (array of 4 strings), "answer" (index 0 to 3 of the correct option), "why" (one or two sentences explaining the answer). Use only what the material says plus standard knowledge needed to understand it. Write in the same language as the material.`
 const STUDY_CARDS = (n: number) =>
-  `You write flashcards from study material: a lecture, class or meeting transcript with notes. Lines starting with NOVA SAID are explanations given earlier and may be used too. Write exactly ${n} flashcards covering the key terms, ideas, formulas and facts. Output ONLY a JSON array of objects with these keys: "front" (a question or a term) and "back" (a short, clear answer or definition, under 40 words). Use LaTeX with $...$ for any formula. Use only what the material says plus standard knowledge needed to understand it. Write in the same language as the material.`
+  `You write flashcards from study material: a lecture, class or meeting transcript with notes. Lines starting with JC AI SAID are explanations given earlier and may be used too. Write exactly ${n} flashcards covering the key terms, ideas, formulas and facts. Output ONLY a JSON array of objects with these keys: "front" (a question or a term) and "back" (a short, clear answer or definition, under 40 words). Use LaTeX with $...$ for any formula. Use only what the material says plus standard knowledge needed to understand it. Write in the same language as the material.`
 
 // A photo or screenshot the user shares on purpose. Like a typed message, it gets a direct answer.
 const IMAGE_ANSWER =
@@ -100,14 +100,13 @@ const MISHEARD_LEARN =
 const SPELLING_HINT =
   ' Use the background below ONLY to spell names and technical terms correctly when you hear them. Never add words that were not spoken.'
 
-// Shared by both modes. The mode name is only a starting point: the real situation can be anything in daily life,
-// and the assistant should think past the obvious answer.
-const WIDE =
-  ' The setting can be anything in daily life, not only a meeting or an interview: a lecture or class, a phone call, a chat with family or friends, shopping, travel, a negotiation, a visit to a doctor or bank, a debate, a game, a repair, cooking, a business idea, or something else. First work out what is really going on (who is speaking, what each person wants, what is at stake) and do not assume the mode name describes the situation. Be genuinely smart: go beyond the obvious and offer the angle the user would not think of, such as a hidden assumption, a sharper question to ask, a risk or opportunity others would miss, or a creative alternative. When it adds real value, end with one line starting **Another angle:** with that idea, and skip it when there is nothing worth adding. When a question is asked, answer it directly and correctly first, even if it is general knowledge. For medical, legal or money topics give clear, useful information and say briefly when a professional should be consulted. In negotiations or sales, point out leverage, hidden costs and what to ask before agreeing.'
+// Straight to the point.
+const DIRECT =
+  ' Be direct. The first sentence is the answer itself. Say only what was asked: no preamble, no repeating the question, no background nobody asked for, no extra angles or suggestions, and no closing offer or summary. A simple question gets one or two sentences. Use more only when the answer needs it, such as steps, code, a table or a full document that was requested. Keep a caveat only when leaving it out would mislead or put someone at risk, and for medical, legal or money matters say briefly when a professional is needed.'
 
-// NOVA's own earlier replies are sent as "NOVA SAID" lines so follow-ups work ("explain that simply", "what did you mean").
+// JC AI's own earlier replies are sent as "JC AI SAID" lines so follow-ups work ("explain that simply", "what did you mean").
 const MEMORY_RULE =
-  ' Lines starting with NOVA SAID are your own earlier replies in this conversation. They are memory only. Use them when the user asks about them or follows up on them (for example "explain that", "shorter", "what did you mean", "give an example"). Otherwise ignore them. Never repeat, recap or summarize them unless the user asks. Lines starting with FILE EXCERPT are passages from long files the user shared, picked for the latest question: use them to answer, quote them when useful, and say so if they do not contain the answer. Always answer the latest HEARD, USER NOTE or ON SCREEN line. If the very last line is one of your own replies, the user asked again: answer the most recent HEARD or USER NOTE line afresh, with something new or clearer, not the same wording.'
+  ' Lines starting with JC AI SAID are your own earlier replies in this conversation. They are memory only. Use them when the user asks about them or follows up on them (for example "explain that", "shorter", "what did you mean", "give an example"). Otherwise ignore them. Never repeat, recap or summarize them unless the user asks. Lines starting with FILE EXCERPT are passages from long files the user shared, picked for the latest question: use them to answer, quote them when useful, and say so if they do not contain the answer. Always answer the latest HEARD, USER NOTE or ON SCREEN line. If the very last line is one of your own replies, the user asked again: answer the most recent HEARD or USER NOTE line afresh, with something new or clearer, not the same wording.'
 
 // Live facts (news, prices, scores, current office holders) need a search. Only questions that look like that use it.
 const SEARCH_HINT = /\b(today|tonight|yesterday|tomorrow|right now|currently|latest|recent(ly)?|news|headlines?|breaking|this (week|month|year|weekend)|last (week|month|night)|20(2[4-9]|3\d)|price of|prices|exchange rate|stock|share price|score|fixtures?|standings|weather|forecast|who is the (current |new )?(president|prime minister|ceo|governor|mayor|minister|king|queen|champion|coach)|who won|just (released|launched|announced)|trending|election results?|inflation rate|interest rate|bitcoin|nse|kes|release date|when (is|does|will|did) (the|it|they)|opening hours|open now|new version|(is|are) .{2,40} still|does .{2,40} (still )?exist|update on|schedule for|results? (of|for)|live (score|stream)|transfer news|how much (is|are|does|do) .{2,40}(cost|worth)|trending)\b/i
@@ -118,7 +117,7 @@ const SEARCH_RULE = ' You have Google Search for this question. Use it for curre
 const SEARCH_MODEL = process.env.GEMINI_SEARCH_MODEL || 'gemini-2.5-flash'
 
 // ---------- searching the web ----------
-// With a TAVILY_API_KEY (free: 1,000 searches a month) NOVA searches the web itself and gives the results to whichever AI answers,
+// With a TAVILY_API_KEY (free: 1,000 searches a month) JC AI searches the web itself and gives the results to whichever AI answers,
 // so it works with every model. Without one it uses Google News and Wikipedia, which need no key. Gemini's own Google Search
 // is tried when it is allowed.
 export interface WebHit { title: string; url: string; snippet: string; date?: string }
@@ -207,7 +206,7 @@ export function finishAnswer(text: string, hits: WebHit[]): string {
 const webCache = new Map<string, { at: number; hits: WebHit[] }>()
 const WEB_CACHE_MS = 10 * 60 * 1000
 
-const WEB_HEADERS = { 'User-Agent': 'NOVA-Copilot/1.0 (https://joecopilot.vercel.app; AI assistant for students)', 'Accept': 'application/json, application/xml, text/xml' }
+const WEB_HEADERS = { 'User-Agent': 'JC-AI/1.0 (https://joecopilot.vercel.app; AI assistant for students)', 'Accept': 'application/json, application/xml, text/xml' }
 async function getJson(url: string, init: RequestInit = {}): Promise<any> {
   const r = await fetch(url, { ...init, headers: { ...WEB_HEADERS, ...(init.headers as Record<string, string> | undefined) }, signal: AbortSignal.timeout(7000) })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
@@ -339,16 +338,9 @@ function withSources(text: string, data: any): string {
   return names.length ? `${text}\n\nSources: ${names.join(', ')}` : text
 }
 
-const PROMPTS: Record<string, string> = {
-  Meeting:
-    CORE +
-    `\n\nMode: live assistant. Act like a smart, direct AI assistant, not a summarizer. The LAST line of the transcript is the latest thing the user typed or that was heard. Answer that one directly and completely, as if it were the only message. Earlier lines are background: use them only when the latest message depends on them, and never recap, summarize or repeat what was already said or answered. If the latest line is a greeting or small talk, reply in one short line. If it is a question (even a rough one from speech recognition), answer it correctly first, then add detail only if it helps. Do not use headings such as Summary, Key points or Action items unless the user explicitly asks for a summary or notes. Use plain sentences, with short bullets only when a list really helps. Lines starting with ON SCREEN were read from the user's screen.` +
-    WIDE,
-  Interview:
-    CORE +
-    `\n\nMode: interview coach helping the user answer live. Find the most recent question (lines starting with HEARD, or ON SCREEN if the screen shows a question). Reply in Markdown with: **Question type** (behavioral, technical, situational or general), **What they want** (one line, including what the interviewer is really testing), **Answer outline** (3-4 short bullets in the order to say them; use the STAR structure for behavioral questions and include a result with a number when the user's background supports one) and **Opening line** the user can start with. The whole answer should take about 60-90 seconds to say. For technical questions give the correct answer first, then the reasoning. Ground examples in the background the user shared. If it has nothing relevant, say so briefly and give an honest framework instead of inventing experience or credentials. When it fits, make **Another angle** a standout move, such as a sharp question to ask the interviewer or a detail that sets the user apart. If the conversation is not an interview, or the latest question is not an interview question, skip this format and help with what is actually happening. Be concise.` +
-    WIDE
-}
+const CHAT = CORE +
+  `\n\nThe LAST line is the latest thing the user typed or said. Answer that one, as if it were the only message. Earlier lines are background: use them only when the latest message depends on them, and never recap or repeat them. A greeting gets one short line. Lines starting with ON SCREEN were read from the user's screen.` +
+  DIRECT
 
 // ---------------------------------------------------------------------------------------------
 // Models. Each model has its own free daily quota, so we fall through the list when one is used up.
@@ -494,7 +486,7 @@ async function backupChat(job: BackupJob): Promise<{ text: string; via: string }
       try {
         const r = await fetch(`${b.base}/chat/completions`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${b.apiKey}`, 'content-type': 'application/json', ...(b.key === 'openrouter' ? { 'X-Title': 'NOVA Copilot' } : {}) },
+          headers: { Authorization: `Bearer ${b.apiKey}`, 'content-type': 'application/json', ...(b.key === 'openrouter' ? { 'X-Title': 'JC AI' } : {}) },
           signal: AbortSignal.timeout(ms),
           body: JSON.stringify({ model, max_tokens: Math.min(job.tokens, 4096), temperature: 0.3, messages: [{ role: 'system', content: job.system }, { role: 'user', content: user }] })
         })
@@ -545,7 +537,7 @@ interface TaskConfig {
 }
 
 const TASKS: Record<TaskName, TaskConfig> = {
-  assist: { system: (mode, style, ctx, today) => (PROMPTS[mode] || PROMPTS.Meeting) + MEMORY_RULE + MISHEARD + style + today + ctx, fastOnly: false, tokens: 4096, long: false, textChars: 90000 },
+  assist: { system: (mode, style, ctx, today) => CHAT + MEMORY_RULE + MISHEARD + style + today + ctx, fastOnly: false, tokens: 4096, long: false, textChars: 90000 },
   summary: { system: (_m, _s, ctx, today) => FULL_MEETING + MISHEARD + today + ctx, fastOnly: false, tokens: 4096, long: true, textChars: 150000 },
   transcribe: { system: (_m, _s, ctx, _t) => TRANSCRIBE + (ctx ? SPELLING_HINT + ctx.slice(0, 1500) : ''), fastOnly: true, tokens: 1200, long: true, textChars: 12000 },
   screen: { system: (_m, _s, _c, today) => SCREEN + today, fastOnly: false, tokens: 1500, long: true, textChars: 12000 },
@@ -613,15 +605,15 @@ export default async function handler(req: any, res: any) {
   if (task === 'summary' && mode !== 'Meeting') task = 'assist' // full-transcript summaries are Meeting-only
   const cfg = TASKS[task]
 
-  const style = body?.style === 'detailed' ? ' Give a fuller, more detailed answer.' : ' Keep it very short: at most 6 short lines.'
+  const style = body?.style === 'detailed' ? ' Give a fuller, more detailed answer.' : ' Keep it short: a few lines, unless code, a table, steps or a requested document needs more.'
   // Ignore malformed notes instead of crashing, and keep only the most recent ones.
   const notes: { kind: string; content: string }[] = Array.isArray(body?.notes)
     ? body.notes.slice(-400).filter((n: any) => n && typeof n.kind === 'string' && typeof n.content === 'string')
     : []
-  // Live answers see the whole conversation, including NOVA's own earlier replies, so follow-ups work.
+  // Live answers see the whole conversation, including JC AI's own earlier replies, so follow-ups work.
   // Summaries and "learn" only read what the user and others said.
   const withReplies = task === 'assist' || task === 'image' || task === 'study' || task === 'file'
-  const label = (n: { kind: string }) => n.kind === 'ai' ? 'NOVA SAID' : n.kind === 'file' ? 'FILE EXCERPT' : n.kind === 'transcript' ? 'HEARD' : n.kind === 'screen' ? 'ON SCREEN' : 'USER NOTE'
+  const label = (n: { kind: string }) => n.kind === 'ai' ? 'JC AI SAID' : n.kind === 'file' ? 'FILE EXCERPT' : n.kind === 'transcript' ? 'HEARD' : n.kind === 'screen' ? 'ON SCREEN' : 'USER NOTE'
   const text = notes
     .filter(n => withReplies || n.kind !== 'ai')
     .map(n => `${label(n)}: ${n.content}`)
