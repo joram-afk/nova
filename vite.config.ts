@@ -26,8 +26,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png'], // kept for offline use, so the icon shows even without a connection
       manifest: {
-        name: 'NOVA COPILOT',
-        short_name: 'NOVA',
+        name: 'JC AI',
+        short_name: 'JC AI',
         description: 'Your smart AI helper for work and study',
         theme_color: '#0b0d12',
         background_color: '#0b0d12',
