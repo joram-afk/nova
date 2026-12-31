@@ -580,6 +580,7 @@ export default async function handler(req: any, res: any) {
   const learnedFacts: string[] = Array.isArray(prefs.learned)
     ? prefs.learned.filter((m: unknown) => typeof m === 'string').slice(-60).map((m: string) => m.trim().slice(0, 300)).filter(Boolean)
     : []
+  const rules = typeof prefs.instructions === 'string' ? prefs.instructions.trim().slice(0, 1000) : ''
   const legacy = typeof prefs.about === 'string' ? prefs.about.trim().slice(0, 2000) : ''
   const about = [...memories.map(m => `- ${m}`), ...learnedFacts.map(m => `- ${m}`), legacy].filter(Boolean).join('\n')
   const userName = typeof account?.user_metadata?.display_name === 'string' ? account.user_metadata.display_name.trim().slice(0, 60) : ''
@@ -644,7 +645,7 @@ export default async function handler(req: any, res: any) {
   const studyCount = Math.min(20, Math.max(3, Math.round(Number(body?.count)) || (studyKind === 'cards' ? 12 : 8)))
   let system = task === 'study'
     ? (studyKind === 'cards' ? STUDY_CARDS(studyCount) : STUDY_QUIZ(studyCount))
-    : cfg.system(mode, style, context, today) + (task === 'assist' || task === 'image' || (task === 'file' && !section) ? groundingRule(task !== 'file' && notes.some(n => n.kind === 'file' || n.content.startsWith('[File: '))) : '') + (task === 'assist' || task === 'image' ? clockRule(req.body?.timeZone) + TOOLS_RULE : '') + langHint + (task === 'file' && section ? SECTION_RULE(section.i, section.n) : '') + (task === 'file' && isDigest ? DIGEST_RULE : '')
+    : cfg.system(mode, style, context, today) + (task === 'assist' || task === 'image' || (task === 'file' && !section) ? groundingRule(task !== 'file' && notes.some(n => n.kind === 'file' || n.content.startsWith('[File: '))) : '') + (task === 'assist' || task === 'image' ? clockRule(req.body?.timeZone) + TOOLS_RULE : '') + (rules && (task === 'assist' || task === 'image' || task === 'file') ? `\nHow the person wants to be answered (follow this unless it conflicts with the rules above): ${rules}` : '') + langHint + (task === 'file' && section ? SECTION_RULE(section.i, section.n) : '') + (task === 'file' && isDigest ? DIGEST_RULE : '')
 
   const chain: Brain = cfg.fastOnly ? 'fast' : brain
   const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...MODELS[chain]] : MODELS[chain]
