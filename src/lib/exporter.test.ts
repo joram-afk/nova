@@ -34,7 +34,7 @@ describe('a session as blocks', () => {
   ])
   const text = JSON.stringify(blocks)
   it('names who said what', () => {
-    expect(blocks.filter(b => b.type === 'label').map(b => (b as any).runs[0].text)).toEqual(['You', 'File', 'Image', 'NOVA', 'Heard', 'On screen'])
+    expect(blocks.filter(b => b.type === 'label').map(b => (b as any).runs[0].text)).toEqual(['You', 'File', 'Image', 'JC AI', 'Heard', 'On screen'])
     expect(blocks[0]).toMatchObject({ type: 'title' })
   })
   it('lists a shared file by name and size, not its whole text', () => {

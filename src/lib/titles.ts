@@ -1,7 +1,7 @@
 // Naming a session after what it is about, instead of "Meeting 12/4/2026" every time.
 
-const DEFAULT_TITLE = /^(Meeting|Interview) \d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}$/
-const IMPORTED_TITLE = /^Imported meeting \d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}$/
+const DEFAULT_TITLE = /^(Meeting|Interview|Chat) \d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}$/
+const IMPORTED_TITLE = /^Imported (meeting|transcript) \d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}$/
 
 // True for the names the app gives a session when nobody typed one. A name you typed or edited is never replaced.
 export function isDefaultTitle(title: string): boolean {
@@ -9,7 +9,7 @@ export function isDefaultTitle(title: string): boolean {
   return DEFAULT_TITLE.test(t) || IMPORTED_TITLE.test(t)
 }
 
-const FILLER = /^(hey|hi|hello|ok|okay|please|pls|kindly|nova|joram|so|well|um|uh|can you|could you|would you|i want you to|i need you to|tell me|help me|explain)\b[\s,:-]*/i
+const FILLER = /^(hey|hi|hello|ok|okay|please|pls|kindly|nova|jc ai|jc|joram|so|well|um|uh|can you|could you|would you|i want you to|i need you to|tell me|help me|explain)\b[\s,:-]*/i
 
 // A short title from the first thing said. Returns null when it is too thin to be a title (a greeting, one word).
 export function titleFrom(text: string, max = 48): string | null {

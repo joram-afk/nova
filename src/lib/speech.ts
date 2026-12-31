@@ -3,7 +3,7 @@ import type { Mode } from '../types'
 import { downsample, encodeWav, joinChunks, peakLevel } from './audio'
 
 // Keep the SpeechRecognition interface used by App.tsx, but capture actual microphone samples
-// and send them to NOVA's authenticated transcription endpoint instead of relying on browser speech services.
+// and send them to JC AI's authenticated transcription endpoint instead of relying on browser speech services.
 class CloudSpeechRecognition {
   continuous = true
   interimResults = true
@@ -30,7 +30,7 @@ class CloudSpeechRecognition {
 
   private async openMicrophone(): Promise<void> {
     try {
-      if (!window.isSecureContext) throw new Error('Microphone capture requires HTTPS. Open NOVA using its secure Vercel URL.')
+      if (!window.isSecureContext) throw new Error('Microphone capture requires HTTPS. Open JC AI using its secure Vercel URL.')
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser does not support microphone capture.')
       if (typeof AudioContext === 'undefined') throw new Error('This browser does not support microphone audio processing.')
 

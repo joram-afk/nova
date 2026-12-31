@@ -1,6 +1,6 @@
 // Reading a shared screen without wasting the AI quota. Everything here is plain arithmetic, so it is easy to test.
 //
-// The screen is looked at every second or so as a small grey picture (192 x 108). NOVA only asks the AI to read it when
+// The screen is looked at every second or so as a small grey picture (192 x 108). JC AI only asks the AI to read it when
 //   1. the screen really differs from the last one it read (a new line of text counts, a blinking cursor does not),
 //   2. the screen has stopped moving (not in the middle of a scroll or a page change), and
 //   3. enough time has passed since the last read. That gap doubles each time a read finds nothing new.
@@ -85,7 +85,7 @@ export function detailScore(gray: ArrayLike<number>, w: number, h: number): numb
 }
 
 // A sharper picture costs the AI more to read (roughly 1,000 against 500 units), so it is used where it pays off:
-// a region you chose, a screen you asked NOVA to read, or a screen full of small text.
+// a region you chose, a screen you asked JC AI to read, or a screen full of small text.
 export interface Profile { maxW: number; quality: number }
 export const DETAILED = 0.08 // small text scores 0.11 to 0.22, a slide with big text 0.06, a video call 0.01
 export function captureProfile(detail: number, manual: boolean, region = false): Profile {

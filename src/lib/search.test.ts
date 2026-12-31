@@ -59,7 +59,7 @@ describe('showing a match', () => {
 
 describe('labels and the question context', () => {
   it('names each kind of note', () => {
-    expect(hitLabel('ai')).toBe('NOVA'); expect(hitLabel('transcript')).toBe('Heard'); expect(hitLabel('screen')).toBe('On screen')
+    expect(hitLabel('ai')).toBe('JC AI'); expect(hitLabel('transcript')).toBe('Heard'); expect(hitLabel('screen')).toBe('On screen')
     expect(hitLabel('file')).toBe('File'); expect(hitLabel('note', '▣ Image shared · a.png')).toBe('Image'); expect(hitLabel('note', 'hello')).toBe('You')
   })
   it('puts the best passages in, with their session names, within the budget', () => {

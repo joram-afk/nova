@@ -28,7 +28,7 @@ describe('asking the server', () => {
   it('explains a lasting connection problem in plain words', async () => {
     let n = 0
     vi.stubGlobal('fetch', async () => { n++; throw new TypeError('Failed to fetch') })
-    await expect(callAssist(payload)).rejects.toThrow('NOVA could not reach its server. Check your internet connection and try again.')
+    await expect(callAssist(payload)).rejects.toThrow('JC AI could not reach its server. Check your internet connection and try again.')
     expect(n).toBe(2) // once, and one more try
   })
   it('tries again once when the server is briefly unavailable', async () => {
@@ -53,7 +53,7 @@ describe('asking the server', () => {
   it('notices a dead connection, stops waiting, tries again, and says so in plain words', async () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', (url: string, init: any) => { seen.push(init.method); return hang(init) }) // nothing ever comes back, not even the check
-    await expect(callAssist(payload)).rejects.toThrow('NOVA could not reach its server. Check your internet connection and try again.')
+    await expect(callAssist(payload)).rejects.toThrow('JC AI could not reach its server. Check your internet connection and try again.')
     expect(seen.filter(m => m === 'POST').length).toBe(2) // asked, gave up, asked once more
     expect(seen.filter(m => m === 'GET').length).toBe(2) // and checked the server each time
   })

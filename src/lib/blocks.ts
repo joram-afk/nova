@@ -1,4 +1,4 @@
-// Reading the chart, flowchart and table blocks NOVA writes, and building an Excel file from rows.
+// Reading the chart, flowchart and table blocks JC AI writes, and building an Excel file from rows.
 import { zipStore } from './exporter'
 
 export interface ChartSpec { type: 'bar' | 'line' | 'pie'; title: string; labels: string[]; series: { name: string; data: number[] }[] }

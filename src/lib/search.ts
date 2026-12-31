@@ -21,7 +21,7 @@ export function fileCandidates(noteId: string, sessionId: string, fullText: stri
 
 // A short stretch of text around the first matching word, with "…" where it was cut.
 export function snippet(text: string, terms: string[], len = 200): string {
-  // NOVA's replies are Markdown: the marks (## ** ` and list dashes) are dropped so the text reads plainly
+  // JC AI's replies are Markdown: the marks (## ** ` and list dashes) are dropped so the text reads plainly
   const flat = String(text).replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/(\*\*|__|`+)/g, '').replace(/^\s*[-*+]\s+/gm, '').replace(/\s+/g, ' ').trim()
   if (flat.length <= len) return flat
   const lower = flat.toLowerCase()
@@ -41,7 +41,7 @@ export function highlight(text: string, terms: string[]): { text: string; hit: b
 
 // How a hit is named in the results.
 export function hitLabel(kind: string, text = ''): string {
-  if (kind === 'ai') return 'NOVA'
+  if (kind === 'ai') return 'JC AI'
   if (kind === 'transcript') return 'Heard'
   if (kind === 'screen') return 'On screen'
   if (kind === 'file') return 'File'

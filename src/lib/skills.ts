@@ -1,11 +1,11 @@
-// Skills: what you want NOVA to know and be good at for your sessions. Your CV, a job description, course notes, a textbook.
-// Documents are kept whole on this device, whatever their size. For each question NOVA is given the passages that matter.
+// Skills: what you want JC AI to know and be good at for your sessions. Your CV, a job description, course notes, a textbook.
+// Documents are kept whole on this device, whatever their size. For each question JC AI is given the passages that matter.
 import { pickExcerpts, sampleEvenly } from './docsearch'
 import { loadLastPrep, loadPrep } from './prep'
 import type { ContextNote, Store } from './prep'
 
 export const SKILLS_TEXT_MAX = 30000 // the box you can type or paste into
-export const SKILLS_WHOLE = 30000 // while everything together is this short, NOVA gets all of it for every question
+export const SKILLS_WHOLE = 30000 // while everything together is this short, JC AI gets all of it for every question
 export const SKILLS_BUDGET = 24000 // longer than that: this much, picked for the question
 const MAX_FILES = 200
 

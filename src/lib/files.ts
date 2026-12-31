@@ -45,12 +45,12 @@ export function fileKind(name: string, type = ''): FileKind {
 
 // Old Word and PowerPoint files (.doc .ppt) are read as plain text: the words are kept, tables and layout may not be.
 export const approximateNote = (kind: FileKind, name: string): string =>
-  kind === 'old-office' && !/\.xls$/i.test(name) ? `${name} is an old Office file, so NOVA read its words only. For tables and layout, save it as .docx or .pptx.` : ''
+  kind === 'old-office' && !/\.xls$/i.test(name) ? `${name} is an old Office file, so JC AI read its words only. For tables and layout, save it as .docx or .pptx.` : ''
 
-// What to tell the user when NOVA cannot open a kind of file. Empty means it can.
+// What to tell the user when JC AI cannot open a kind of file. Empty means it can.
 export function unsupportedMessage(kind: FileKind, name: string): string {
-  if (kind === 'old-office' && /\.xls$/i.test(name)) return `NOVA cannot read old Excel files like ${name} without losing the numbers. Save it as .xlsx or CSV and try again.`
-  if (kind === 'video') return `NOVA cannot watch video files. Share the audio instead (a short audio clip works), or a screenshot of what you need help with.`
+  if (kind === 'old-office' && /\.xls$/i.test(name)) return `JC AI cannot read old Excel files like ${name} without losing the numbers. Save it as .xlsx or CSV and try again.`
+  if (kind === 'video') return `JC AI cannot watch video files. Share the audio instead (a short audio clip works), or a screenshot of what you need help with.`
   return ''
 }
 
@@ -120,7 +120,7 @@ export async function readZip(buffer: ArrayBuffer, want: (name: string) => boole
     if (!want(name) || u32(b, local) !== 0x04034b50) continue
     const start = local + 30 + u16(b, local + 26) + u16(b, local + 28)
     const data = b.subarray(start, start + csize)
-    if (method !== 0 && method !== 8) throw new Error('This file uses a compression NOVA cannot open.')
+    if (method !== 0 && method !== 8) throw new Error('This file uses a compression JC AI cannot open.')
     out.set(name, utf8(method === 0 ? data : await inflate(data)))
   }
   return out
@@ -346,7 +346,7 @@ export async function extractFileText(file: File, pdf: (f: File) => Promise<stri
   if (kind === 'html') return stripHtml(text)
   if (kind === 'text') return text
   if (looksLikeText(text)) return text // an unknown type that is really text
-  throw new Error(`NOVA cannot read ${file.name}. It works with PDF, Word, Excel, PowerPoint, text and code files, images, and short audio clips.`)
+  throw new Error(`JC AI cannot read ${file.name}. It works with PDF, Word, Excel, PowerPoint, text and code files, images, and short audio clips.`)
 }
 
 // ---------- sizes and names the way the phone shows them ----------

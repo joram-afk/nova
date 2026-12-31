@@ -111,7 +111,7 @@ describe('searching', () => {
     vi.stubGlobal('fetch', async (url: string, init: any = {}) => { agents.push(String(init.headers?.['User-Agent'])); return reply(url.includes('news.google.com') ? '<rss></rss>' : { query: { pages: {} } }) })
     await webSearch('latest news about introductions in tests')
     expect(agents.length).toBeGreaterThan(0)
-    for (const a of agents) expect(a).toMatch(/^NOVA-Copilot\/1\.0 \(https:\/\/joecopilot\.vercel\.app/)
+    for (const a of agents) expect(a).toMatch(/^JC-AI\/1\.0 \(https:\/\/joecopilot\.vercel\.app/)
   })
   it('gives an empty list, never an error, when everything fails', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('offline') })

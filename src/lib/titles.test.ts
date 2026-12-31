@@ -15,7 +15,7 @@ describe('default titles', () => {
 
 describe('titles from the first message', () => {
   it('makes a short title and drops the filler', () => {
-    expect(titleFrom('Hey NOVA, can you explain the difference between a mean and a median?')).toBe('The difference between a mean and a median')
+    expect(titleFrom('Hey JC AI, can you explain the difference between a mean and a median?')).toBe('The difference between a mean and a median')
     expect(titleFrom('What is the medallion architecture in data engineering?')).toBe('What is the medallion architecture in data') // cut at a word, to 48 letters
   })
   it('stops at the first sentence and keeps it short', () => {
@@ -30,7 +30,7 @@ describe('titles from the first message', () => {
   })
   it('ignores greetings and one-word messages', () => {
     expect(titleFrom('hi')).toBeNull()
-    expect(titleFrom('Hello NOVA')).toBeNull()
+    expect(titleFrom('Hello JC AI')).toBeNull()
     expect(titleFrom('   ')).toBeNull()
     expect(titleFrom('')).toBeNull()
   })

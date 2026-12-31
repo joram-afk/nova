@@ -34,7 +34,7 @@ export function parseInline(text: string): Run[] {
   return out.length ? out : plain('')
 }
 
-// NOVA's answers are Markdown. Headings, lists, tables, code and paragraphs become blocks.
+// JC AI's answers are Markdown. Headings, lists, tables, code and paragraphs become blocks.
 export function markdownToBlocks(md: string): Block[] {
   const blocks: Block[] = []
   const lines = String(md).replace(/\r/g, '').split('\n')
@@ -80,7 +80,7 @@ export function sessionBlocks(title: string, meta: string, notes: ExportNote[], 
   const label = (t: string) => out.push({ type: 'label', runs: plain(t) })
   const picture = (n: ExportNote) => { const p = pictures?.get(String(n.id)); if (p) out.push({ type: 'image', ...p }) }
   for (const n of notes) {
-    if (n.kind === 'ai') { label('NOVA'); out.push(...markdownToBlocks(n.content)); continue }
+    if (n.kind === 'ai') { label('JC AI'); out.push(...markdownToBlocks(n.content)); continue }
     if (n.kind === 'screen') {
       const f = parseFileNote(n.content)
       if (f) { label('File'); out.push({ type: 'para', runs: plain([f.name, f.shown].filter(Boolean).join(' · ')) }); picture(n); continue }
@@ -312,7 +312,7 @@ export function buildPdf(blocks: Block[], title = ''): Uint8Array {
   add('<< /Type /Catalog /Pages 2 0 R >>')
   add('') // pages, filled in below
   const fonts = ['Helvetica', 'Helvetica-Bold', 'Courier', 'Helvetica-Oblique'].map(f => add(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`))
-  const info = add(`<< /Title ${pdfStr(pdfSafe(title).slice(0, 120))} /Producer (NOVA Copilot) >>`)
+  const info = add(`<< /Title ${pdfStr(pdfSafe(title).slice(0, 120))} /Producer (JC AI) >>`)
   const pictures = blocks.flatMap(b => b.type === 'image' ? [b] : []).map(p => {
     let bytes = ''
     for (let i = 0; i < p.data.length; i += 8192) bytes += String.fromCharCode(...p.data.subarray(i, i + 8192))

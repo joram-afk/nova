@@ -53,7 +53,7 @@ export async function assistFetch(body: unknown, cancel?: AbortSignal): Promise<
   } catch (e) {
     if (cancel?.aborted) throw e // the person pressed Stop: do not try again
     await pause()
-    try { return await attempt() } catch { throw new Error('NOVA could not reach its server. Check your internet connection and try again.') }
+    try { return await attempt() } catch { throw new Error('JC AI could not reach its server. Check your internet connection and try again.') }
   }
 }
 
