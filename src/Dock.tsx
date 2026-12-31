@@ -20,7 +20,7 @@ interface Props {
   readBusy: boolean
   aiBusy: boolean
   hasNotes: boolean
-  unanswered: boolean // something said or typed that NOVA has not answered yet
+  unanswered: boolean // something said or typed that JC AI has not answered yet
   canListen: boolean
   canShare: boolean
   pin: ReactNode
@@ -41,7 +41,7 @@ interface Props {
   onToggleWatch: () => void
   onFile: (f: File) => void
   onSend: () => unknown
-  onStop?: () => void // set while NOVA is answering
+  onStop?: () => void // set while JC AI is answering
 }
 
 // Plain one-colour icons (they take the text colour of the button they sit in).
@@ -69,7 +69,7 @@ export default function Dock(p: Props) {
   }, [p.noteText])
 
   const showStatus = p.listening || p.capturing || p.sharing
-  const suggestLabel = p.aiBusy ? 'Thinking…' : p.mode === 'Meeting' ? 'Summarize' : 'Suggest'
+  const suggestLabel = p.aiBusy ? 'Thinking…' : 'Summarize'
 
   return (
     <div className="dock">
@@ -83,14 +83,14 @@ export default function Dock(p: Props) {
           {p.listening && <div className="strip warn"><span className="rec-dot" aria-hidden /> Mic is on · tell everyone being recorded</div>}
           {p.capturing && (
             <div className="strip rec">
-              <span><i className="pulse" />Capturing meeting audio · use headphones</span>
+              <span><i className="pulse" />Capturing audio · use headphones</span>
               <button className="mini" onClick={p.onToggleCapture}>Stop</button>
             </div>
           )}
           {p.sharing && (
             <div className="strip share">
               <span className="share-title">{p.shareLabel ? `Sharing ${p.shareLabel}` : 'Sharing screen'} · only read text is saved</span>
-              {p.shareWhole && <span className="share-hint">The whole screen is shared, so NOVA may read its own window. Switching to one window works better.</span>}
+              {p.shareWhole && <span className="share-hint">The whole screen is shared, so JC AI may read its own window. Switching to one window works better.</span>}
               <div className="strip-actions">
                 {p.onSnip && <button className="mini" onClick={() => void p.onSnip?.()}>Snip</button>}
                 <LoadButton className="mini" loading={p.readBusy} onClick={p.onReadNow}>Read now</LoadButton>
@@ -125,7 +125,7 @@ export default function Dock(p: Props) {
           className="chatbox-input"
           rows={1}
           enterKeyHint="send"
-          placeholder={p.attachments.length > 0 ? 'Add a message, or just press send…' : p.mode === 'Meeting' ? 'Feel free to ask anything' : 'Ask me…'}
+          placeholder={p.attachments.length > 0 ? 'Add a message, or just press send…' : 'Ask anything'}
           value={p.noteText}
           onChange={e => p.onNoteChange(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void p.onSend() } }}
@@ -162,7 +162,7 @@ export default function Dock(p: Props) {
                   )}
                   {p.canShare && (
                     <button className="plus-item" role="menuitem" onClick={() => { setPlusOpen(false); void p.onToggleCapture() }}>
-                      <span className="ico"><Icon name="audio" /></span>{p.capturing ? 'Stop meeting audio' : 'Meeting audio'}
+                      <span className="ico"><Icon name="audio" /></span>{p.capturing ? 'Stop device audio' : 'Device audio'}
                     </button>
                   )}
                 </div>
@@ -188,7 +188,7 @@ export default function Dock(p: Props) {
               {p.listening ? <StopIcon /> : <MicIcon />}
             </button>
           ) : <small className="muted">Voice needs Chrome or Edge</small>}
-          {p.onStop ? <button type="button" className="chat-send stop" title="Stop" aria-label="Stop the answer" onClick={p.onStop} /> : <LoadButton className="chat-send" title="Send and get NOVA's answer" loading={p.aiBusy} disabled={(!p.noteText.trim() && !p.unanswered && p.attachments.length === 0) || p.attachments.some(a => a.status === 'loading')} onClick={p.onSend}>
+          {p.onStop ? <button type="button" className="chat-send stop" title="Stop" aria-label="Stop the answer" onClick={p.onStop} /> : <LoadButton className="chat-send" title="Send and get JC AI's answer" loading={p.aiBusy} disabled={(!p.noteText.trim() && !p.unanswered && p.attachments.length === 0) || p.attachments.some(a => a.status === 'loading')} onClick={p.onSend}>
             {p.aiBusy ? null : <ArrowUpIcon />}
           </LoadButton>}
         </div>

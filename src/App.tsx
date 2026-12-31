@@ -10,6 +10,8 @@ import SessionList from './SessionList'
 import ResetPassword from './ResetPassword'
 import { friendly, isOffline, OFFLINE_TEXT } from './lib/net'
 import { ReadAloud, Skeleton, Starters, useDraft, useDropAndPaste } from './Features'
+import Drawer, { NewChat } from './Shell'
+import { draftKey } from './lib/speak'
 import Dock from './Dock'
 import { LoadButton, Thinking } from './Spinner'
 import { DEFAULTS, applyTheme } from './lib/settings'
@@ -71,14 +73,15 @@ interface CloudMic { stream: MediaStream; ctx: AudioContext; node: ScriptProcess
 // There is nowhere to save it, so background saves drop it quietly instead of showing a database error.
 const sessionGone = (e: { code?: string; message?: string } | null | undefined) =>
   !!e && (e.code === '23503' || /foreign key/i.test(e.message || ''))
-const GONE_MESSAGE = 'This session no longer exists. Go back and start a new one.'
+const GONE_MESSAGE = 'This chat no longer exists. Go back and start a new one.'
 
 // ---- Page addresses: /dashboard, /sessions, /profile, /settings ----
-const PATHS: Record<View, string> = { dashboard: '/dashboard', sessions: '/sessions', profile: '/profile', settings: '/settings' }
+const PATHS: Record<View, string> = { dashboard: '/dashboard', sessions: '/chats', profile: '/profile', settings: '/settings' }
 // The Windows shell may load the app from a file, where changing the address would break it.
 const routed = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)
 function viewFromPath(p: string): View {
   const seg = p.replace(/\/+$/, '').toLowerCase()
+  if (seg === '/sessions') return 'sessions' // old bookmarks still open
   return (Object.keys(PATHS) as View[]).find(v => PATHS[v] === seg) ?? 'dashboard'
 }
 
@@ -132,8 +135,6 @@ function App() {
   const [view, setViewState] = useState<View>(() => (routed ? viewFromPath(window.location.pathname) : 'dashboard'))
   const [typingId, setTypingId] = useState<string | null>(null)
   const [studyOpen, setStudyOpen] = useState(false)
-  const [mode, setModeState] = useState<Mode>(() => { try { return localStorage.getItem('nova.mode') === 'Interview' ? 'Interview' : 'Meeting' } catch { return 'Meeting' } })
-  const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem('nova.mode', m) } catch { /* storage blocked */ } } // the next session starts in the workspace you used last
   const [sessions, setSessions] = useState<Row[]>([])
   const [active, setActive] = useState<Row | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
@@ -151,7 +152,7 @@ function App() {
   const [interim, setInterim] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
   const [auto, setAuto] = useState(true)
-  // Web: NOVA searches the web for every question. Off, it still searches by itself when a question needs current facts.
+  // Web: JC AI searches the web for every question. Off, it still searches by itself when a question needs current facts.
   const [web, setWebState] = useState(() => { try { return localStorage.getItem('nova.web') === '1' } catch { return false } })
   const webRef = useRef(web)
   const toggleWeb = () => { const next = !webRef.current; webRef.current = next; setWebState(next); try { localStorage.setItem('nova.web', next ? '1' : '0') } catch { /* storage blocked */ }; flash(next ? 'Websearch is on.' : 'websearch is off.') }
@@ -162,7 +163,7 @@ function App() {
   const [sharing, setSharing] = useState(false)
   const [watching, setWatching] = useState(false)
   const [shareLabel, setShareLabel] = useState('') // what is being shared, e.g. the window's title
-  const [shareWhole, setShareWhole] = useState(false) // the whole screen is shared, so NOVA could read its own window
+  const [shareWhole, setShareWhole] = useState(false) // the whole screen is shared, so JC AI could read its own window
   const [snip, setSnip] = useState<{ url: string; width: number; height: number } | null>(null)
   const [readBusy, setReadBusy] = useState(false)
   const [readLabel, setReadLabel] = useState('Analyzing the image please wait...')
@@ -198,7 +199,7 @@ function App() {
   const autoRef = useRef(true)
   const [chatLang, setChatLang] = useState<Lang>(() => loadLang(store))
   const langRef = useRef<Lang>(chatLang)
-  const [skills, setSkills] = useState<Skills>(emptySkills()) // what NOVA should know: notes and documents, for this session
+  const [skills, setSkills] = useState<Skills>(emptySkills()) // what JC AI should know: notes and documents, for this session
   const skillsRef = useRef<Skills>(emptySkills())
   const [skillsOpen, setSkillsOpen] = useState(false)
   const [lastSkills, setLastSkills] = useState<Skills>(emptySkills())
@@ -249,7 +250,7 @@ function App() {
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState !== 'visible' || !wantRef.current) return
-      setError('Recording pauses while NOVA is in the background. Keep NOVA open on screen to record.')
+      setError('Recording pauses while JC AI is in the background. Keep JC AI open on screen to record.')
       void requestWake()
       if (sourceRef.current === 'cloud') void micRef.current?.ctx.resume().catch(() => undefined)
       else { try { recRef.current?.start() } catch { /* already running */ } }
@@ -341,8 +342,8 @@ function App() {
   function flash(m: string, kind: ToastKind = 'good') { toast(kind, m) }
   function sessionText(): string {
     if (!active) return ''
-    const tag = (k: Note['kind']) => k === 'ai' ? 'NOVA' : k === 'screen' ? 'ON SCREEN' : k === 'transcript' ? 'HEARD' : 'NOTE'
-    return `${active.title}\n${active.mode} - ${new Date(active.created_at).toLocaleString()}\n\n` +
+    const tag = (k: Note['kind']) => k === 'ai' ? 'JC AI' : k === 'screen' ? 'ON SCREEN' : k === 'transcript' ? 'HEARD' : 'NOTE'
+    return `${active.title}\n${new Date(active.created_at).toLocaleString()}\n\n` +
       notes.map(n => `${tag(n.kind)}: ${n.content}`).join('\n\n')
   }
   async function copyText(t: string) {
@@ -357,8 +358,8 @@ function App() {
   }
   async function exportTxt() {
     const { exportFileName } = await loadExporter()
-    downloadBlob(new Blob([sessionText()], { type: 'text/plain' }), exportFileName(active?.title ?? 'session', 'txt'))
-    flash('Session exported')
+    downloadBlob(new Blob([sessionText()], { type: 'text/plain' }), exportFileName(active?.title ?? 'chat', 'txt'))
+    flash('Chat exported')
   }
   // Word and PDF are written right here on the device, so they work offline and need nothing installed.
   async function exportAs(kind: 'docx' | 'pdf' | 'txt') {
@@ -368,7 +369,7 @@ function App() {
     try {
       const { buildDocx, buildPdf, exportFileName, sessionBlocks } = await loadExporter()
       const pictures = kind === 'pdf' ? await exportPictures(notes) : undefined
-      const blocks = sessionBlocks(active.title, `${active.mode} · ${new Date(active.created_at).toLocaleString()}`, notes, pictures)
+      const blocks = sessionBlocks(active.title, new Date(active.created_at).toLocaleString(), notes, pictures)
       const bytes = kind === 'docx' ? buildDocx(blocks) : buildPdf(blocks, active.title)
       downloadBlob(new Blob([bytes as BlobPart], { type: kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf' }), exportFileName(active.title, kind))
       flash(kind === 'docx' ? 'Word document saved' : 'PDF saved')
@@ -415,21 +416,45 @@ function App() {
     if (error) setError(error.message)
   }
   async function deleteAllData() {
-    if (!auth || !window.confirm('Delete ALL your sessions and notes? This cannot be undone.')) return
+    if (!auth || !window.confirm('Delete ALL your chats and notes? This cannot be undone.')) return
     const { error } = await supabase.from('sessions').delete().eq('user_id', auth.user.id)
     if (error) { setError(error.message); return }
     void removeAllCloudFiles()
     setActive(null); setSessions([])
   }
+  const [drawer, setDrawer] = useState(false)
+  const [first, setFirst] = useState('')
+  const [find, setFind] = useState<string | null>(null)
+  const firstRef = useRef('')
+  const sendOnOpen = useRef('')
+  const [pinned, setPinned] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('jc.pinned') || '[]') } catch { return [] } })
+  function togglePin(id: string) {
+    const next = pinned.includes(id) ? pinned.filter(x => x !== id) : [...pinned, id]
+    setPinned(next)
+    try { localStorage.setItem('jc.pinned', JSON.stringify(next)) } catch { /* lasts until reload */ }
+  }
+  async function shareText(text: string) {
+    if (!navigator.share) { void copyText(text); return }
+    try { await navigator.share({ text }) } catch { /* the person closed the share sheet */ }
+  }
+  function newChat() { setActive(null); setView('dashboard') }
+  async function startChat(text: string) { firstRef.current = text.trim(); await createSession() }
+  // a message typed on the start screen is sent once its new chat has opened
+  useEffect(() => {
+    if (sendOnOpen.current && active?.id === sendOnOpen.current && notesFor === active.id && noteText) { sendOnOpen.current = ''; void sendAll() }
+  }, [active?.id, notesFor, noteText])
+  useEffect(() => setFind(null), [active?.id])
   async function createSession() {
     setError('')
-    const name = title.trim() || `${mode} ${new Date().toLocaleDateString()}`
-    const { data, error } = await supabase.from('sessions').insert({ title: name, mode }).select().single()
+    const name = title.trim() || `Chat ${new Date().toLocaleDateString()}`
+    const { data, error } = await supabase.from('sessions').insert({ title: name, mode: 'Meeting' }).select().single() // the only kind of chat; the stored value is kept for the database
+    if (data && firstRef.current) { try { localStorage.setItem(draftKey(data.id), firstRef.current) } catch { /* typed again in the chat */ } sendOnOpen.current = data.id; setFirst('') }
+    firstRef.current = ''
     if (error) { setError(error.message); return }
     setTitle(''); await loadSessions(); setActive(data as Row); setView('sessions')
   }
   async function deleteSession(id: string) {
-    if (!window.confirm('Delete this session and all its notes?')) return
+    if (!window.confirm('Delete this chat and all its notes?')) return
     const files = await supabase.from('notes').select('id').eq('session_id', id).eq('kind', 'screen')
     const { error } = await supabase.from('sessions').delete().eq('id', id)
     if (error) { setError(error.message); return }
@@ -444,7 +469,7 @@ function App() {
     setNoteText(''); await loadNotes(active.id)
   }
 
-  // The up-arrow: save what you typed (if anything), then have NOVA answer right away.
+  // The up-arrow: save what you typed (if anything), then have JC AI answer right away.
   async function sendNote() {
     if (!active) return
     const text = noteText.trim()
@@ -516,7 +541,7 @@ function App() {
     const clean = cleanSkills(next)
     await skillsStore.save(a.id, clean) // whole documents, kept on this device
     setSkills(clean); skillsRef.current = clean
-    flash(hasSkills(clean) ? 'Skills saved. NOVA will use them.' : 'Skills cleared.')
+    flash(hasSkills(clean) ? 'Skills saved. JC AI will use them.' : 'Skills cleared.')
   }
   useEffect(() => {
     const id = active?.id
@@ -581,7 +606,7 @@ function App() {
     recRef.current = null
     try { localStorage.setItem('nova.cloudMic', '1') } catch { /* storage blocked */ }
     sourceRef.current = 'cloud'
-    setNotice('Live speech was not working on this device, so NOVA switched to cloud transcription. Text appears a few seconds after you speak.')
+    setNotice('Live speech was not working on this device, so JC AI switched to cloud transcription. Text appears a few seconds after you speak.')
     setTimeout(() => setNotice(''), 7000)
     void startCloudMic()
   }
@@ -630,7 +655,7 @@ function App() {
     if (peakLevel(all) < MIC_MIN_PEAK) { // silence: save the free AI quota
       silentRunRef.current += 1
       if (silentRunRef.current === 3) { // about 24 seconds of nothing: tell the user why this can happen
-        setNotice('NOVA is not hearing any sound. To pick up a lecture or call on this phone, play it through the phone speaker (not earphones or Bluetooth) at a high volume.')
+        setNotice('JC AI is not hearing any sound. To pick up a lecture or call on this phone, play it through the phone speaker (not earphones or Bluetooth) at a high volume.')
         setTimeout(() => setNotice(''), 10000)
       }
       return
@@ -674,7 +699,7 @@ function App() {
   }
   // Asks the browser (or the Windows app) which screen or window to share.
   // Two calm frames a second are asked for: the screen is only looked at every second or so, so a full-speed video wastes power.
-  // The window tab is suggested first, and NOVA's own tab is left out, so it does not end up reading itself.
+  // The window tab is suggested first, and JC AI's own tab is left out, so it does not end up reading itself.
   async function openShareStream(): Promise<MediaStream | null> {
     const asked = { video: { frameRate: { ideal: 2, max: 5 }, displaySurface: 'window' }, audio: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' } as MediaStreamConstraints
     try {
@@ -739,7 +764,7 @@ function App() {
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
     return new File([bytes], `${name}.jpg`, { type: 'image/jpeg' })
   }
-  // manual = you asked (Read now, the shortcut): sharper picture, and NOVA answers it. Otherwise it is automatic watching:
+  // manual = you asked (Read now, the shortcut): sharper picture, and JC AI answers it. Otherwise it is automatic watching:
   // the picture is read quietly and only saved if something new is on screen.
   async function readShared(manual: boolean): Promise<ReadResult> {
     const v = videoRef.current
@@ -760,7 +785,7 @@ function App() {
     const result = await readShared(false)
     watchRef.current = result === 'skipped' ? { ...watchRef.current, baseline: null } : afterRead(watchRef.current, result === 'new')
   }
-  // Region snip: the screen is frozen first (before NOVA's own window covers it), then you drag a box around what to read.
+  // Region snip: the screen is frozen first (before JC AI's own window covers it), then you drag a box around what to read.
   async function snipRegion() {
     if (!streamRef.current) await startShare()
     const v = videoRef.current
@@ -769,7 +794,7 @@ function App() {
     c.getContext('2d')!.drawImage(v, 0, 0)
     snipCanvasRef.current = c
     setSnip({ url: c.toDataURL('image/jpeg', 0.9), width: c.width, height: c.height })
-    desktop?.focusMain?.() // Windows app: the screen is already frozen, so NOVA can come to the front to be drawn on
+    desktop?.focusMain?.() // Windows app: the screen is already frozen, so JC AI can come to the front to be drawn on
   }
   function cancelSnip() { setSnip(null); snipCanvasRef.current = null; desktop?.releaseMain?.() }
   async function finishSnip(rect: { x: number; y: number; w: number; h: number } | null) {
@@ -791,7 +816,7 @@ function App() {
     const kind = fileKind(f.name, f.type)
     const refusal = unsupportedMessage(kind, f.name)
     if (refusal) { setError(refusal); return }
-    if (kind === 'audio' && f.size > MAX_AUDIO_BYTES) { setError('That audio file is too long. NOVA can transcribe clips up to about 3 MB, roughly 3 minutes.'); return }
+    if (kind === 'audio' && f.size > MAX_AUDIO_BYTES) { setError('That audio file is too long. JC AI can transcribe clips up to about 3 MB, roughly 3 minutes.'); return }
     if (kind !== 'image' && kind !== 'audio' && f.size > MAX_FILE_BYTES) { setError('That file is too large. The limit is 25 MB.'); return }
     if (attachRef.current.length >= MAX_ATTACHMENTS) { setError(`You can attach up to ${MAX_ATTACHMENTS} files at a time.`); return }
     const id = Math.random().toString(36).slice(2)
@@ -812,7 +837,7 @@ function App() {
         catch { return drop('Could not open that image. If it is a HEIC photo, save it as a JPG first.') }
       } else if (kind !== 'audio') {
         text = (await extractFileText(file, extractPdfText)).trim()
-        if (!text) return drop(kind === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as photos or screenshots instead.' : `NOVA found no readable text in ${f.name}.`)
+        if (!text) return drop(kind === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as photos or screenshots instead.' : `JC AI found no readable text in ${f.name}.`)
       }
       if (removedRef.current.has(id)) { if (preview) URL.revokeObjectURL(preview); return } // taken off while it was opening
       setAttach(list => list.map(x => x.id === id ? { ...x, file, preview, text, jpeg, status: 'ready' } : x))
@@ -828,11 +853,11 @@ function App() {
     setAttach(() => [])
   }
 
-  // Send: with files attached, your message (if any) is saved first, then each file is added to the chat and NOVA answers it.
+  // Send: with files attached, your message (if any) is saved first, then each file is added to the chat and JC AI answers it.
   async function sendAll() {
     if (isOffline()) { setError(OFFLINE_TEXT); return } // the message and files stay where they are
     if (!attachRef.current.length) return sendNote()
-    if (attachRef.current.some(x => x.status === 'loading')) { setNotice('NOVA is still opening your files. One moment.'); return }
+    if (attachRef.current.some(x => x.status === 'loading')) { setNotice('JC AI is still opening your files. One moment.'); return }
     const a = activeRef.current
     if (!a) return
     const text = noteText.trim()
@@ -857,7 +882,7 @@ function App() {
     const { data: s } = await supabase.auth.getSession()
     const r = await assistFetch(body)
     const j = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(j.error || 'NOVA loaded the file but could not answer yet. You can still ask about it.')
+    if (!r.ok) throw new Error(j.error || 'JC AI loaded the file but could not answer yet. You can still ask about it.')
     return String(j.text ?? '').trim()
   }
 
@@ -881,10 +906,10 @@ function App() {
     const a = activeRef.current
     if (!a || readBusyRef.current) return
     if (f.size > MAX_FILE_BYTES) { setError('That file is too large. The limit is 25 MB.'); return }
-    readBusyRef.current = true; setReadBusy(true); setReadLabel('NOVA is opening the file')
+    readBusyRef.current = true; setReadBusy(true); setReadLabel('JC AI is opening the file')
     try {
       const raw = (prepared ?? await extractFileText(f, extractPdfText)).trim()
-      if (!raw) throw new Error(fileKind(f.name, f.type) === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as a photo or screenshot instead.' : 'NOVA found no readable text in that file.')
+      if (!raw) throw new Error(fileKind(f.name, f.type) === 'pdf' ? 'This PDF has no selectable text (it may be a scan). Share it as a photo or screenshot instead.' : 'JC AI found no readable text in that file.')
       const total = raw.length
       const whole = total <= DB_NOTE_CHARS
       // the conversation so far, taken before the file is added so the file is not sent twice
@@ -899,21 +924,21 @@ function App() {
       const notes = [...context, ...buildContext({ prep: '', lang: langRef.current, quick: null, skills: skillsFor(`${f.name} ${raw.slice(0, 800)}`) })]
       let answer: string
       if (total <= FULL_PASS_CHARS) {
-        setReadLabel('NOVA is reading the whole file')
+        setReadLabel('JC AI is reading the whole file')
         answer = await postAssist({ task: 'file', mode: a.mode, name: f.name, fileText: raw, style, notes })
       } else {
         // a very long file: read it part by part, then answer from what each part said
         const parts = splitForSections(raw, SECTION_CHARS)
         const digests: string[] = []
         for (let i = 0; i < parts.length; i++) {
-          setReadLabel(`NOVA is reading part ${i + 1} of ${parts.length}`)
+          setReadLabel(`JC AI is reading part ${i + 1} of ${parts.length}`)
           const d = await postAssist({ task: 'file', mode: a.mode, name: f.name, fileText: parts[i], section: { i: i + 1, n: parts.length } })
           digests.push(`PART ${i + 1} OF ${parts.length}\n${d}`)
         }
-        setReadLabel('NOVA is writing the answer')
+        setReadLabel('JC AI is writing the answer')
         answer = await postAssist({ task: 'file', mode: a.mode, name: f.name, fileText: digests.join('\n\n'), digest: true, style, notes })
       }
-      if (!answer) throw new Error('NOVA loaded the file but returned no answer. You can still ask about it.')
+      if (!answer) throw new Error('JC AI loaded the file but returned no answer. You can still ask about it.')
       const ai = await supabase.from('notes').insert({ session_id: a.id, content: answer, kind: 'ai' }).select('id').single()
       if (ai.error) { if (!sessionGone(ai.error)) throw new Error(ai.error.message) }
       else { if (ai.data?.id) setTypingId(ai.data.id as string); if (activeRef.current?.id === a.id) await loadNotes(a.id) }
@@ -924,13 +949,13 @@ function App() {
     }
     readBusyRef.current = false; setReadBusy(false)
   }
-  // answer = true: the user shared this image on purpose, so NOVA answers it directly (like a typed message).
+  // answer = true: the user shared this image on purpose, so JC AI answers it directly (like a typed message).
   // answer = false: automatic screen watching, which only notes what is on screen as background.
   async function readImage(b64: string, answer = false, original?: File): Promise<ReadResult> {
     const a = activeRef.current
     if (!a || readBusyRef.current) return 'skipped'
     let result: ReadResult = 'failed'
-    readBusyRef.current = true; setReadBusy(true); setReadLabel('NOVA is reading the image')
+    readBusyRef.current = true; setReadBusy(true); setReadLabel('JC AI is reading the image')
     try {
       const { data: s } = await supabase.auth.getSession()
       const docs = answer ? await bigDocs() : []
@@ -950,7 +975,7 @@ function App() {
       const text = String(j.text ?? '').trim()
       if (!text) throw new Error('The AI returned no answer. Try again.')
       if (answer) {
-        // a small marker for the image, then NOVA's answer, typed out like any other reply
+        // a small marker for the image, then JC AI's answer, typed out like any other reply
         const first = await supabase.from('notes').insert({ session_id: a.id, content: imageNote(original?.name ?? ''), kind: 'note' }).select('id').single()
         if (first.error) { if (!sessionGone(first.error)) throw new Error(first.error.message) }
         else {
@@ -1006,7 +1031,7 @@ function App() {
       stream.getVideoTracks()[0]?.addEventListener('ended', stopCapture)
       setCapturing(true)
       recordChunk(audioStream)
-    } catch { setError('Meeting audio sharing was cancelled.') }
+    } catch { setError('Audio sharing was cancelled.') }
   }
   function recordChunk(audioStream: MediaStream) {
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
@@ -1048,7 +1073,7 @@ function App() {
       const { data: s } = await supabase.auth.getSession()
       const r = await assistFetch({ task: 'transcribe', mode: a.mode, audio: b64, mime: blob.type, lang: langRef.current })
       const j = await r.json().catch(() => ({}))
-      if (!r.ok) throw new Error(j.error || 'Could not turn the meeting audio into text')
+      if (!r.ok) throw new Error(j.error || 'Could not turn the audio into text')
       const text = String(j.text ?? '').trim()
       if (!text || /^\[?silence\]?\.?$/i.test(text)) return
       const { error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'transcript' })
@@ -1069,7 +1094,7 @@ function App() {
   // Quiz or flashcards made from everything in this session.
   async function generateStudy(kind: 'quiz' | 'cards', count: number): Promise<string> {
     const a = activeRef.current
-    if (!a) throw new Error('Open a session first.')
+    if (!a) throw new Error('Open a chat first.')
     // for long files, a sample taken evenly from the whole text
     const docs = await bigDocs()
     const samples = docs.map(d => ({ kind: 'screen', content: `[File sample: ${d.name}]\n${sampleEvenly(d.text, Math.floor(40000 / docs.length))}` }))
@@ -1084,13 +1109,13 @@ function App() {
     const cfg = settingsRef.current
     if (!force && (cfg.learn === false || learnedRef.current.has(s.id))) return
     const usable = list.filter(n => n.kind !== 'ai')
-    if (usable.length < (force ? 1 : 4)) { if (force) flash('Add a few notes first, then NOVA can learn from them', 'info'); return }
+    if (usable.length < (force ? 1 : 4)) { if (force) flash('Add a few notes first, then JC AI can learn from them', 'info'); return }
     learnedRef.current.add(s.id)
     try {
       const { data: sess } = await supabase.auth.getSession()
       const r = await assistFetch({ mode: s.mode, learn: true, notes: usable.map(n => ({ kind: n.kind, content: n.content })) })
       const j = await r.json().catch(() => ({}))
-      if (!r.ok) { if (force) setError(j.error || 'Could not learn from this session'); return }
+      if (!r.ok) { if (force) setError(j.error || 'Could not learn from this chat'); return }
       let facts: unknown = []
       try { facts = JSON.parse(String(j.text).replace(/^```(?:json)?\s*|```$/g, '').trim()) } catch { return }
       if (!Array.isArray(facts)) return
@@ -1103,10 +1128,10 @@ function App() {
         .slice(0, 4)
       if (!fresh.length) { if (force) flash('Nothing new to learn yet', 'info'); return }
       await saveSettings({ ...now, learned: [...(now.learned ?? []), ...fresh].slice(-60) })
-      flash(`NOVA learned ${fresh.length} new thing${fresh.length > 1 ? 's' : ''} about you`)
+      flash(`JC AI learned ${fresh.length} new thing${fresh.length > 1 ? 's' : ''} about you`)
     } catch { /* learning is best effort */ }
   }
-  // Looks inside every session: your notes, NOVA's replies, text read from screens, and the full text of long files kept on this device.
+  // Looks inside every session: your notes, JC AI's replies, text read from screens, and the full text of long files kept on this device.
   async function searchEverything(q: string): Promise<Hit[]> {
     const terms = searchTerms(q)
     if (!terms.length) return []
@@ -1126,16 +1151,16 @@ function App() {
     }
     return rankHits(q, cands, 30)
   }
-  // NOVA answers a question from the passages that were found, and says which session each came from.
+  // JC AI answers a question from the passages that were found, and says which session each came from.
   async function askAcrossSessions(q: string, hits: Hit[]): Promise<string> {
     const titles = new Map(sessions.map(s => [s.id, s.title]))
-    const ctx = askContext(hits.map(h => ({ ...h, sessionTitle: titles.get(h.sessionId) ?? 'a session' })))
+    const ctx = askContext(hits.map(h => ({ ...h, sessionTitle: titles.get(h.sessionId) ?? 'a chat' })))
     try {
       return await requestAi('Meeting', [
-        { kind: 'file', content: "PASSAGES FROM THE USER'S OWN SESSIONS (their notes, NOVA's replies and their files). Answer from these, say which session each point comes from, and say so plainly if they do not contain the answer.\n\n" + ctx },
+        { kind: 'file', content: "PASSAGES FROM THE USER'S OWN CHATS (their notes, JC AI's replies and their files). Answer from these, say which chat each point comes from, and say so plainly if they do not contain the answer.\n\n" + ctx },
         { kind: 'note', content: q }
       ], false)
-    } catch (e) { setError(e instanceof Error ? e.message : 'NOVA could not answer that.'); return '' }
+    } catch (e) { setError(e instanceof Error ? e.message : 'JC AI could not answer that.'); return '' }
   }
   async function requestAi(m: Mode, list: { kind: string; content: string }[], full = false, cancel?: AbortSignal): Promise<string> {
     const { data: s } = await supabase.auth.getSession()
@@ -1158,7 +1183,7 @@ function App() {
         cur += (cur ? '\n' : '') + l
       }
       if (cur) chunks.push(cur)
-      const name = importTitle.trim() || `Imported meeting ${new Date().toLocaleDateString()}`
+      const name = importTitle.trim() || `Imported transcript ${new Date().toLocaleDateString()}`
       const { data: sess, error: e1 } = await supabase.from('sessions').insert({ title: name, mode: 'Meeting' }).select().single()
       if (e1) throw new Error(e1.message)
       const id = (sess as Row).id
@@ -1243,7 +1268,7 @@ function App() {
   useDropAndPaste(view === 'sessions' && !!active && !skillsOpen && !studyOpen, addAttachment)
 
   // ---- Live session: the chat feed ----
-  const thinkingLabel = active?.mode === 'Meeting' ? 'One moment...' : 'NOVA is thinking'
+  const thinkingLabel = 'Thinking...'
   const quickRow = (
     <div className="quick-row">
       {QUICK_KEYS.map(k => <button key={k} disabled={aiBusy} onClick={() => void askQuick(k)}>{QUICK[k].label}</button>)}
@@ -1257,7 +1282,7 @@ function App() {
     const info = [fileTypeLabel(f.name), f.shown].filter(Boolean).join(' · ')
     return <FileBubble id={String(n.id)} name={f.name} info={info} savedText={f.body} loadFullText={() => docStore.load(String(n.id))} />
   }
-  // Saves a changed message. "Ask again" also replaces NOVA's earlier reply to it, like editing a message in Claude.
+  // Saves a changed message. "Ask again" also replaces JC AI's earlier reply to it, like editing a message in Claude.
   async function saveEdit(n: Note, text: string, ask: boolean) {
     const a = activeRef.current
     const t = text.trim()
@@ -1279,14 +1304,17 @@ function App() {
   }
   const renderFeed = (): ReactNode => !active ? null : notesFor !== active.id ? <Skeleton /> : (
     <>
-      {notes.length === 0 && !interim && <div className="empty"><Starters mode={active.mode} onPick={setNoteText} /></div>}
-      {notes.map(n => n.kind === 'ai' ? (
+      {notes.length === 0 && !interim && <div className="empty"><Starters onPick={setNoteText} /></div>}
+      {notes.filter(n => !find || n.content.toLowerCase().includes(find.toLowerCase())).map(n => n.kind === 'ai' ? (
         <div className="bubble ai" key={n.id}>
-          <div className="meta">NOVA<button className="copy" onClick={() => void copyText(n.content)}>Copy</button>
-            {n.id !== typingId && <button type="button" className="copy act" onClick={() => void answerToWord(n.content)}>Word</button>}
-            {n.id !== typingId && <ReadAloud text={n.content} lang={chatLang} />}
-            {n.id === latestAi?.id && n.id === notes[notes.length - 1]?.id && n.id !== typingId && <button type="button" className="copy act" disabled={aiBusy} onClick={() => void runAsk(null, n.id)}>Regenerate</button>}
-          </div>{n.id === typingId ? renderAi(fixPartial(typed)) : <RichText text={n.content} fallback={renderAi(n.content)} />}
+          <div className="meta">JC AI</div>{n.id === typingId ? renderAi(fixPartial(typed)) : <RichText text={n.content} fallback={renderAi(n.content)} />}
+          {n.id !== typingId && <div className="act-row">
+            <button type="button" aria-label="Copy" title="Copy" onClick={() => void copyText(n.content)}><Icon name="copy" /></button>
+            <button type="button" aria-label="Share" title="Share" onClick={() => void shareText(n.content)}><Icon name="share" /></button>
+            <ReadAloud text={n.content} lang={chatLang} />
+            <button type="button" aria-label="Download as Word" title="Download as Word" onClick={() => void answerToWord(n.content)}><Icon name="file" /></button>
+            {n.id === latestAi?.id && n.id === notes[notes.length - 1]?.id && <button type="button" aria-label="Regenerate" title="Regenerate" disabled={aiBusy} onClick={() => void runAsk(null, n.id)}><Icon name="refresh" /></button>}
+          </div>}
           {n.id === latestAi?.id && n.id !== typingId && quickRow}
         </div>
       ) : n.kind === 'screen' ? (
@@ -1335,7 +1363,7 @@ function App() {
   const actionRef = useRef<(a: any) => void>(() => undefined)
   actionRef.current = (a: any) => {
     if (a?.type === 'notice') { setNotice(String(a.text || '')); setTimeout(() => setNotice(''), 7000); return }
-    if (!activeRef.current) { flash('Open a session first.', 'bad'); return }
+    if (!activeRef.current) { flash('Open a chat first.', 'bad'); return }
     if (a?.type === 'ask') void askNova()
     else if (a?.type === 'listen') { if (wantRef.current) stopListening(); else startListening() }
     else if (a?.type === 'screen') void (async () => { if (!streamRef.current) await startShare(); await readShared(true) })()
@@ -1349,7 +1377,7 @@ function App() {
   useEffect(() => {
     desktop?.sendOverlayState?.({ text: latestAi?.content ?? '', listening, capturing, busy: aiBusy, title: active?.title ?? '' })
   }, [latestAi?.content, listening, capturing, aiBusy, active?.title])
-  const crumb = view === 'dashboard' ? 'Dashboard' : view === 'profile' ? 'Profile' : view === 'settings' ? 'Settings' : active ? 'Live session' : 'Sessions'
+  const crumb = view === 'dashboard' ? 'Dashboard' : view === 'profile' ? 'Profile' : view === 'settings' ? 'Settings' : active ? 'Chat' : 'Chats'
   const shownName: string = auth?.user.user_metadata?.display_name || ''
   const hr = new Date().getHours()
   const greeting = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'
@@ -1367,30 +1395,17 @@ function App() {
   if (recovery) return <ResetPassword onDone={() => setRecovery(false)} />
 
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-icon">N</div>
-          <div><h2>NOVA</h2><span>COPILOT</span></div>
-        </div>
-        <p className="section-label">WORKSPACE</p>
-        <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}><Icon name="dashboard" /><span>Dashboard</span></button>
-        <button className={`nav-item ${view === 'sessions' ? 'active' : ''}`} onClick={() => setView('sessions')}><Icon name="sessions" /><span>Sessions</span></button>
-        <button className={`nav-item ${view === 'profile' ? 'active' : ''}`} onClick={() => setView('profile')}><Icon name="profile" /><span>Profile</span></button>
-        <button className={`nav-item ${view === 'settings' ? 'active' : ''}`} onClick={() => setView('settings')}><Icon name="settings" /><span>Settings</span></button>
-        <div className="sidebar-bottom">
-          <div className="profile" style={{ cursor: 'pointer' }} onClick={() => setView('profile')}>
-            <div className="avatar">{(shownName || auth.user.email || 'N')[0].toUpperCase()}</div>
-            <div><strong>{shownName || 'My Workspace'}</strong><small>{auth.user.email}</small></div>
-          </div>
-        </div>
-      </aside>
+    <div className="app shell">
+      <Drawer open={drawer} onClose={() => setDrawer(false)} chats={sessions} activeId={view === 'sessions' ? active?.id : undefined} pinned={pinned}
+        userName={shownName || auth.user.email || 'Profile'} onNew={newChat} onView={v => { if (v === 'sessions') setActive(null); setView(v) }}
+        onOpen={id => { const c = sessions.find(x => x.id === id); if (c) { setActive(c); setView('sessions') } }} />
 
       <main className="main">
         {!(view === 'sessions' && active) && (
           <header className="topbar">
-            <span className="breadcrumb">Workspace / {crumb}</span>
-            <div className="system-status"><span className="status-dot" />Synced</div>
+            <button className="ghost icon-btn menu-open" aria-label="Open menu" onClick={() => setDrawer(true)}><Icon name="menu" /></button>
+            <span className="breadcrumb">{view === 'dashboard' ? 'JC AI' : crumb}</span>
+            <button className="ghost icon-btn" aria-label="New chat" onClick={newChat}><Icon name="compose" /></button>
           </header>
         )}
         {snip && <Suspense fallback={null}><SnipOverlay url={snip.url} width={snip.width} height={snip.height} onDone={r => void finishSnip(r)} onCancel={cancelSnip} /></Suspense>}
@@ -1409,61 +1424,17 @@ function App() {
         {view === 'profile' && <Suspense fallback={waiting}><Profile user={auth.user} sessionCount={sessions.length} onDeleteAll={deleteAllData} onSignOut={() => void supabase.auth.signOut()} /></Suspense>}
         {view === 'settings' && <Suspense fallback={waiting}><SettingsPage settings={settings} onChange={saveSettings} /></Suspense>}
 
-        {view === 'dashboard' && (
-          <>
-            <section className="welcome">
-              <span className="eyebrow">{greeting.toUpperCase()}{shownName ? `, ${shownName.toUpperCase()}` : ''}</span>
-              <h1>Think clearly.<br /><span>Perform confidently.</span></h1>
-              <p>Your smart AI helper for work and study, free to use.</p>
-            </section>
-            <section className="mode-section">
-              <div className="section-heading"><div><h2>Choose your workspace</h2><p>Select how NOVA should assist you.</p></div></div>
-              <div className="mode-grid">
-                <button className={`mode-card ${mode === 'Meeting' ? 'selected' : ''}`} onClick={() => setMode('Meeting')}>
-                  <div className="mode-icon"><Icon name="meeting" size={26} /></div><h3>Meeting Assistant</h3>
-                  <p>Follow conversations, capture key points and generate meeting summaries .</p>
-                </button>
-                <button className={`mode-card ${mode === 'Interview' ? 'selected' : ''}`} onClick={() => setMode('Interview')}>
-                  <div className="mode-icon"><Icon name="interview" size={26} /></div><h3>Interview Assistant</h3>
-                  <p>Organize your thoughts, understand questions and prepare clear responses.</p>
-                </button>
-              </div>
-            </section>
-            <section className="session-panel">
-              <div style={{ flex: 1, width: '100%' }}>
-                <span className="eyebrow">READY TO BEGIN</span>
-                <h2>{mode} session</h2>
-                <input className="field" style={{ marginTop: 14, maxWidth: 420 }} placeholder="Session title (optional)"
-                  value={title} onChange={e => setTitle(e.target.value)} />
-              </div>
-              <LoadButton className="start-button" onClick={createSession}>Start session <Icon name="arrowRight" /></LoadButton>
-            </section>
-            {sessions.length > 0 && (
-              <section className="recent">
-                <div className="head-row"><h2>Recent sessions</h2><button className="ghost" onClick={() => setView('sessions')}>View all <Icon name="arrowRight" /></button></div>
-                <div className="list">
-                  {sessions.slice(0, 3).map(s => (
-                    <button className="row row-link" key={s.id} onClick={() => { setActive(s); setView('sessions') }}>
-                      <span className="row-main"><strong>{s.title}</strong><small><span className="badge">{s.mode.toUpperCase()}</span> {new Date(s.created_at).toLocaleString()}</small></span>
-                      <span className="chev"><Icon name="arrowRight" /></span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-          </>
-        )}
-
+        {view === 'dashboard' && <NewChat hello={`${greeting}${shownName ? `, ${shownName}` : ''}`} text={first} setText={setFirst} onStart={t => void startChat(t)} />}
         {view === 'sessions' && !active && (
           <section className="view">
             <div className="head-row">
-              <h2>Your sessions</h2>
-              <button className="ghost" onClick={() => setShowImport(!showImport)}>{showImport ? 'Close' : <><Icon name="plus" /> Import meeting</>}</button>
+              <h2>Your chats</h2>
+              <button className="ghost" onClick={() => setShowImport(!showImport)}>{showImport ? 'Close' : <><Icon name="plus" /> Import transcript</>}</button>
             </div>
             {showImport && (
               <div className="import">
-                <p className="muted">Zoom on this phone? Import its transcript (.vtt or .txt), or paste text, and NOVA writes the summary.</p>
-                <input className="field" placeholder="Meeting title (optional)" value={importTitle} onChange={e => setImportTitle(e.target.value)} />
+                <p className="muted">Zoom on this phone? Import its transcript (.vtt or .txt), or paste text, and JC AI writes the summary.</p>
+                <input className="field" placeholder="Title (optional)" value={importTitle} onChange={e => setImportTitle(e.target.value)} />
                 <label className="filebtn">Choose transcript file
                   <input type="file" hidden accept=".vtt,.srt,.txt,text/plain,text/vtt"
                     onChange={async e => {
@@ -1484,22 +1455,28 @@ function App() {
         {view === 'sessions' && active && (
           <section className="session">
             <div className="session-head">
-              <button className="ghost icon-btn" onClick={() => setActive(null)} aria-label="Back to sessions"><Icon name="arrowLeft" /></button>
+              <button className="ghost icon-btn menu-open" onClick={() => setDrawer(true)} aria-label="Open menu"><Icon name="menu" /></button>
               <div className="grow">
                 {renaming ? (
-                  <input className="field title-edit" autoFocus value={renameDraft} aria-label="Session name" maxLength={120}
+                  <input className="field title-edit" autoFocus value={renameDraft} aria-label="Chat name" maxLength={120}
                     onChange={e => setRenameDraft(e.target.value)} onBlur={() => void commitRename()}
                     onKeyDown={e => { if (e.key === 'Enter') void commitRename(); else if (e.key === 'Escape') { renameDoneRef.current = true; setRenaming(false) } }} />
                 ) : (
                   <h2><button className="title-btn" onClick={startRename} title="Tap to rename">{active.title}<Icon name="pencil" /></button></h2>
                 )}
-                <small><span className="status-dot" title="Synced" /> {new Date(active.created_at).toLocaleString()} <span className="badge">{active.mode.toUpperCase()}</span></small>
+                <small><span className="status-dot" title="Synced" /> {new Date(active.created_at).toLocaleString()}</small>
               </div>
-              <button className="ghost icon-btn menu-btn" onClick={() => setMenuOpen(o => !o)} aria-label="Menu" aria-expanded={menuOpen}><Icon name="menu" /></button>
+              <button className="ghost icon-btn" onClick={newChat} aria-label="New chat"><Icon name="compose" /></button>
+              <button className="ghost icon-btn menu-btn" onClick={() => setMenuOpen(o => !o)} aria-label="Chat options" aria-expanded={menuOpen}><Icon name="dots" /></button>
               {menuOpen && (
                 <>
                   <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
                   <div className="menu-panel" role="menu">
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); togglePin(active.id) }}><Icon name="pin" /> {pinned.includes(active.id) ? 'Unpin' : 'Pin'}</button>
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); void shareText(sessionText()) }}><Icon name="share" /> Share</button>
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); startRename() }}><Icon name="pencil" /> Rename</button>
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setFind(f => f === null ? '' : null) }}><Icon name="search" /> Find in chat</button>
+                    <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); void deleteSession(active.id) }}><Icon name="trash" /> Delete</button>
                     <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); void copyText(sessionText()) }}><Icon name="copy" /> Copy all</button>
                     <button className="menu-item" role="menuitem" aria-expanded={exportOpen} onClick={() => setExportOpen(o => !o)}><Icon name="download" /> Export<Icon name="chevronDown" className="menu-chev" /></button>
                     {exportOpen && (
@@ -1524,7 +1501,7 @@ function App() {
             </div>
             {skillsOpen && <Suspense fallback={waiting}><SkillsPanel initial={skills} last={lastSkills} onSave={saveSkills} onClose={() => setSkillsOpen(false)} onMessage={(k, t) => toast(k === 'good' ? 'good' : k === 'bad' ? 'bad' : 'info', t)} /></Suspense>}
 
-            <div className="feed">{renderFeed()}</div>
+            <div className="feed">{find !== null && <input className="field find" autoFocus placeholder="Find in chat" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setFind(null) }} />}{renderFeed()}</div>
 
             {meter}
             {studyOpen && <Suspense fallback={waiting}><Study sessionId={active.id} title={active.title} generate={generateStudy} onClose={() => setStudyOpen(false)} /></Suspense>}
@@ -1558,7 +1535,6 @@ function App() {
           </section>
         )}
 
-        {view === 'dashboard' && <footer><span>NOVA COPILOT · Think smart</span><span>created by Joe</span></footer>}
       </main>
     </div>
   )

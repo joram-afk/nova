@@ -28,7 +28,7 @@ export default function Profile({ user, sessionCount, onDeleteAll, onSignOut }: 
   }
 
   async function removeAccount() {
-    if (window.prompt('This permanently deletes your account, sessions and notes. Type DELETE to confirm.')?.trim().toUpperCase() !== 'DELETE') return
+    if (window.prompt('This permanently deletes your account, chats and notes. Type DELETE to confirm.')?.trim().toUpperCase() !== 'DELETE') return
     const error = await deleteAccount()
     if (error) done({ message: error }, '')
   }
@@ -42,14 +42,14 @@ export default function Profile({ user, sessionCount, onDeleteAll, onSignOut }: 
           <div><strong>{name || 'Your name'}</strong><small>{user.email}</small></div>
         </div>
         <div className="stats">
-          <div className="stat"><b>{sessionCount}</b><span>Sessions</span></div>
+          <div className="stat"><b>{sessionCount}</b><span>Chats</span></div>
           <div className="stat"><b>{new Date(user.created_at).toLocaleDateString()}</b><span>Member since</span></div>
         </div>
       </div>
 
       <div className="card">
         <h3>Display name</h3>
-        <input className="field" placeholder="What should NOVA call you?" value={name} onChange={e => setName(e.target.value)} />
+        <input className="field" placeholder="What should JC AI call you?" value={name} onChange={e => setName(e.target.value)} />
         <LoadButton className="start-button" onClick={saveName}>Save name</LoadButton>
       </div>
 
@@ -65,8 +65,8 @@ export default function Profile({ user, sessionCount, onDeleteAll, onSignOut }: 
       <div className="card">
         <h3>Account</h3>
         <LoadButton className="ghost" onClick={onSignOut}>Sign out</LoadButton>
-        <LoadButton className="danger" onClick={onDeleteAll}>Delete all my sessions</LoadButton>
-        <p>Deleting removes every session and note from your account. This cannot be undone.</p>
+        <LoadButton className="danger" onClick={onDeleteAll}>Delete all my chats</LoadButton>
+        <p>Deleting removes every chat and note from your account. This cannot be undone.</p>
         <LoadButton className="danger" onClick={removeAccount}>Delete my account</LoadButton>
         <p>Removes your sign-in too, along with everything saved in it.</p>
       </div>

@@ -1,0 +1,38 @@
+.app.shell { display: block; }
+.app.shell .main { margin: 0; width: 100%; box-sizing: border-box; min-width: 0; }
+.drawer { position: fixed; z-index: 60; top: 0; bottom: 0; left: 0; width: min(310px, 84vw); display: flex; flex-direction: column; box-sizing: border-box; padding: calc(18px + env(safe-area-inset-top, 0px)) 10px calc(12px + env(safe-area-inset-bottom, 0px)); background: #10131a; border-right: 1px solid #2a2f3b; transform: translateX(-105%); visibility: hidden; transition: transform .2s, visibility .2s; }
+.drawer.open { transform: none; visibility: visible; }
+.drawer-back { position: fixed; inset: 0; z-index: 59; background: rgba(0,0,0,.55); }
+.drawer h2 { margin: 0; padding: 0 10px 12px; font-size: 24px; }
+.drawer-scroll { flex: 1; overflow-y: auto; }
+.drawer p { margin: 14px 10px 4px; font-size: 13px; opacity: .65; }
+.drawer-scroll > button, .drawer-scroll > a { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.drawer-scroll span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.drawer-scroll > button.on { background: rgba(139,108,246,.22); }
+.drawer-foot, .newchat-box > div { display: flex; justify-content: space-between; }
+.round { width: 46px; height: 46px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid rgba(128,128,140,.45); border-radius: 50%; background: transparent; color: inherit; font-size: 18px; cursor: pointer; }
+.round.solid { border: 0; background: #a892ff; color: #141022; }
+.round:disabled { opacity: .4; }
+.newchat { display: flex; flex-direction: column; min-height: calc(100dvh - 110px); }
+.newchat-mid { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+.newchat-logo { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 16px; background: #a892ff; color: #141022; font-weight: 700; font-size: 22px; }
+.newchat h1 { margin: 0; font-size: 28px; }
+.newchat-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.newchat-chips button { min-height: 40px; padding: 0 14px; border: 1px solid rgba(128,128,140,.45); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 14px; }
+.newchat-box { width: 100%; max-width: 720px; align-self: center; box-sizing: border-box; padding: 10px; border: 1px solid #2a2f3b; border-radius: 24px; background: #141722; }
+.newchat-box textarea { width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; padding: 6px 8px; }
+.act-row { display: flex; gap: 4px; margin-top: 6px; }
+.act-row button { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: inherit; opacity: .75; cursor: pointer; }
+.app.shell .feed .bubble.ai { background: transparent; border: 0; box-shadow: none; padding-left: 4px; padding-right: 4px; max-width: 100%; width: 100%; }
+.find { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+@media (min-width: 900px) and (orientation: landscape), (min-width: 900px) and (pointer: fine) {
+  .drawer { transform: none; visibility: visible; width: 280px; }
+  .drawer-back, .menu-open { display: none !important; }
+  .app.shell .main { margin-left: 280px; width: calc(100% - 280px); }
+}
+/* "desktop site" on an upright phone shrinks everything, so enlarge it again */
+@media (min-width: 900px) and (pointer: coarse) and (orientation: portrait) {
+  .drawer, .newchat, .app.shell .topbar, .app.shell .session-head, .app.shell .feed, .app.shell .dock { zoom: 1.6; }
+  .newchat { min-height: calc((100dvh - 190px) / 1.6); }
+  .drawer { bottom: auto; height: calc(100dvh / 1.6); }
+}

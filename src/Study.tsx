@@ -48,11 +48,11 @@ export default function Study({ sessionId, title, generate, onClose }: Props) {
       const raw = await generate(kind, count)
       if (kind === 'quiz') {
         const list = parseQuiz(raw)
-        if (!list.length) throw new Error('NOVA could not make a quiz from this session yet. Add more notes or try again.')
+        if (!list.length) throw new Error('JC AI could not make a quiz from this chat yet. Add more notes or try again.')
         saveStudy(store, sessionId, 'quiz', list); startQuiz(list)
       } else {
         const list = parseCards(raw)
-        if (!list.length) throw new Error('NOVA could not make flashcards from this session yet. Add more notes or try again.')
+        if (!list.length) throw new Error('JC AI could not make flashcards from this chat yet. Add more notes or try again.')
         saveStudy(store, sessionId, 'cards', list); startCards(list)
       }
     } catch (e) {
@@ -94,7 +94,7 @@ export default function Study({ sessionId, title, generate, onClose }: Props) {
       {/* ----- set-up screen ----- */}
       {!quizRunning && !cardsRunning && (
         <div className="study-box">
-          <p>{kind === 'quiz' ? 'NOVA writes multiple-choice questions from this session, then marks your answers and explains them.' : 'NOVA turns this session into flashcards. Flip each one, then mark it as learned or keep it in the pile.'}</p>
+          <p>{kind === 'quiz' ? 'JC AI writes multiple-choice questions from this chat, then marks your answers and explains them.' : 'JC AI turns this chat into flashcards. Flip each one, then mark it as learned or keep it in the pile.'}</p>
           <div className="study-count">
             <span>How many?</span>
             {COUNTS[kind].map(n => <button key={n} className={n === count ? 'on' : ''} onClick={() => setCount(n)}>{n}</button>)}

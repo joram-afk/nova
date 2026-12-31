@@ -49,17 +49,17 @@ export default function SettingsPage({ settings, onChange }: Props) {
       <div className="card">
         <h3>Listening</h3>
         <div className="setting">
-          <div className="lbl"><strong>Language</strong><small>What NOVA expects to hear. Applies the next time you tap Listen.</small></div>
+          <div className="lbl"><strong>Language</strong><small>What JC AI expects to hear. Applies the next time you tap Listen.</small></div>
           <select className="field" style={{ maxWidth: 200 }} value={settings.lang} onChange={e => set('lang', e.target.value)}>
             {LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </div>
         <div className="setting">
-          <div className="lbl"><strong>Keep screen awake</strong><small>Stops the screen turning off while NOVA is listening.</small></div>
+          <div className="lbl"><strong>Keep screen awake</strong><small>Stops the screen turning off while JC AI is listening.</small></div>
           {sw(settings.wake, () => set('wake', !settings.wake))}
         </div>
         <div className="setting">
-          <div className="lbl"><strong>Meeting audio delay</strong><small>How often captured meeting audio (laptop only) becomes text. Live feels quicker but uses more of your free AI quota.</small></div>
+          <div className="lbl"><strong>Device audio delay</strong><small>How often captured audio (laptop only) becomes text. Live feels quicker but uses more of your free AI quota.</small></div>
           <div className="seg">{CHUNKS.map(([v, l]) => <button key={v} className={settings.chunk === v ? 'on' : ''} onClick={() => set('chunk', v)}>{l}</button>)}</div>
         </div>
       </div>
@@ -74,11 +74,11 @@ export default function SettingsPage({ settings, onChange }: Props) {
           </div>
         </div>
         <div className="setting">
-          <div className="lbl"><strong>Learn from my sessions</strong><small>After a session, NOVA notes lasting facts about you (skills, goals, preferences) to personalise future answers. It ignores other people's details. You can remove anything it learns.</small></div>
+          <div className="lbl"><strong>Learn from my chats</strong><small>After a chat, JC AI notes lasting facts about you (skills, goals, preferences) to personalise future answers. It ignores other people's details. You can remove anything it learns.</small></div>
           {sw(settings.learn !== false, () => set('learn', settings.learn === false))}
         </div>
         <div className="setting">
-          <div className="lbl"><strong>Auto-suggest on by default</strong><small>Whether each new session starts with Auto switched on.</small></div>
+          <div className="lbl"><strong>Auto-suggest on by default</strong><small>Whether each new chat starts with Auto switched on.</small></div>
           {sw(settings.autoDefault, () => set('autoDefault', !settings.autoDefault))}
         </div>
         <div className="setting">
@@ -96,7 +96,7 @@ export default function SettingsPage({ settings, onChange }: Props) {
 
       <div className="card">
         <h3>Memory</h3>
-        <p>Things NOVA should remember about you, like your background, skills and goals. It uses them to tailor its answers. Saved only in your account.</p>
+        <p>Things JC AI should remember about you, like your background, skills and goals. It uses them to tailor its answers. Saved only in your account.</p>
         <textarea className="field" rows={4} maxLength={500} value={draft} onChange={e => setDraft(e.target.value)} />
         <LoadButton className="start-button" disabled={!draft.trim() || memories.length >= 40} onClick={addMemory}>Save</LoadButton>
         {memories.length === 0
@@ -112,7 +112,7 @@ export default function SettingsPage({ settings, onChange }: Props) {
 
       <div className="card">
         <h3>About</h3>
-        <p>NOVA Copilot, an early development build by Joe for any interviews or meetings all in one place.All rights reserved.</p>
+        <p>JC AI, an AI assistant built by Joe. All rights reserved.</p>
       </div>
     </section>
   )

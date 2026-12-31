@@ -13,12 +13,11 @@ interface Props {
   onDelete: (id: string) => Promise<void>
   onRename: (id: string, title: string) => Promise<void>
   onSearch?: (q: string) => Promise<Hit[]> // looks inside every session: notes, replies, files
-  onAsk?: (q: string, hits: Hit[]) => Promise<string> // NOVA answers from what was found
+  onAsk?: (q: string, hits: Hit[]) => Promise<string> // JC AI answers from what was found
 }
 
 export default function SessionList({ sessions, onOpen, onDelete, onRename, onSearch, onAsk }: Props) {
   const [q, setQ] = useState('')
-  const [filter, setFilter] = useState<'All' | 'Meeting' | 'Interview'>('All')
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [results, setResults] = useState<Hit[] | null>(null)
@@ -28,8 +27,8 @@ export default function SessionList({ sessions, onOpen, onDelete, onRename, onSe
   searchRef.current = onSearch
 
   const shown = useMemo(
-    () => sessions.filter(s => (filter === 'All' || s.mode === filter) && s.title.toLowerCase().includes(q.trim().toLowerCase())),
-    [sessions, q, filter]
+    () => sessions.filter(s => s.title.toLowerCase().includes(q.trim().toLowerCase())),
+    [sessions, q]
   )
   const byId = useMemo(() => new Map(sessions.map(s => [s.id, s])), [sessions])
   const terms = useMemo(() => searchTerms(q), [q])
@@ -47,29 +46,24 @@ export default function SessionList({ sessions, onOpen, onDelete, onRename, onSe
     return () => { alive = false; clearTimeout(t) }
   }, [q])
 
-  const found = (results ?? []).filter(h => byId.has(h.sessionId) && (filter === 'All' || byId.get(h.sessionId)!.mode === filter))
+  const found = (results ?? []).filter(h => byId.has(h.sessionId))
 
   return (
     <>
       <div className="toolbar">
         <div className="search-box">
           <Icon name="search" />
-          <input className="field" placeholder="Search sessions and everything in them" value={q} onChange={e => setQ(e.target.value)} aria-label="Search sessions" />
-        </div>
-        <div className="seg">
-          {(['All', 'Meeting', 'Interview'] as const).map(f => (
-            <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f}</button>
-          ))}
+          <input className="field" placeholder="Search chats and everything in them" value={q} onChange={e => setQ(e.target.value)} aria-label="Search chats" />
         </div>
       </div>
 
       {q.trim().length >= 3 && onSearch && (
         <div className="found">
           <div className="found-head">
-            <strong>Found in your sessions</strong>
+            <strong>Found in your chats</strong>
             {searching && <span className="attach-spin" aria-label="Searching" />}
           </div>
-          {!searching && found.length === 0 && <div className="muted found-none">Nothing inside your sessions matches those words.</div>}
+          {!searching && found.length === 0 && <div className="muted found-none">Nothing inside your chats matches those words.</div>}
           {found.slice(0, 12).map(h => {
             const s = byId.get(h.sessionId)!
             return (
@@ -80,15 +74,15 @@ export default function SessionList({ sessions, onOpen, onDelete, onRename, onSe
             )
           })}
           {onAsk && found.length > 0 && !answer && (
-            <LoadButton className="ghost ask-all" onClick={async () => { setAnswer(await onAsk(q.trim(), found)) }}><Icon name="sparkles" /> Ask NOVA about these</LoadButton>
+            <LoadButton className="ghost ask-all" onClick={async () => { setAnswer(await onAsk(q.trim(), found)) }}><Icon name="sparkles" /> Ask JC AI about these</LoadButton>
           )}
-          {answer && <div className="found-answer"><div className="meta">NOVA</div><RichText text={answer} /></div>}
+          {answer && <div className="found-answer"><div className="meta">JC AI</div><RichText text={answer} /></div>}
         </div>
       )}
 
       <div className="list">
-        {sessions.length === 0 && <div className="empty">No sessions yet.<br />Start one from the Dashboard.</div>}
-        {sessions.length > 0 && shown.length === 0 && !(onSearch && q.trim().length >= 3) && <div className="empty">No session titles match your search.</div>}
+        {sessions.length === 0 && <div className="empty">No chats yet.<br />Start one from the Dashboard.</div>}
+        {sessions.length > 0 && shown.length === 0 && !(onSearch && q.trim().length >= 3) && <div className="empty">No chat titles match your search.</div>}
         {shown.map(s => (
           <div className="row" key={s.id}>
             {editing === s.id ? (
@@ -96,7 +90,7 @@ export default function SessionList({ sessions, onOpen, onDelete, onRename, onSe
             ) : (
               <button className="row-main" onClick={() => onOpen(s)}>
                 <strong>{s.title}</strong>
-                <small><span className="badge">{s.mode.toUpperCase()}</span> {new Date(s.created_at).toLocaleString()}{typeof s.noteCount === 'number' ? ` · ${s.noteCount} ${s.noteCount === 1 ? 'note' : 'notes'}` : ''}</small>
+                <small>{new Date(s.created_at).toLocaleString()}{typeof s.noteCount === 'number' ? ` · ${s.noteCount} ${s.noteCount === 1 ? 'note' : 'notes'}` : ''}</small>
               </button>
             )}
             <div className="row-actions">

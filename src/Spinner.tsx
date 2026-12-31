@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
-// NOVA orbit: two counter-rotating rings around a pulsing core.
+// JC AI orbit: two counter-rotating rings around a pulsing core.
 export function Spinner({ size = 16 }: { size?: number }) {
   return <span className="spin" role="status" aria-label="Loading" style={{ '--s': `${size}px` } as CSSProperties}><i /></span>
 }

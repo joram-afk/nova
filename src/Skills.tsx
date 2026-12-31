@@ -16,7 +16,7 @@ interface Props {
 const same = (a: SkillsData, b: SkillsData) => JSON.stringify(a) === JSON.stringify(b)
 
 // Skills: your CV, a job description, course notes, a whole textbook. Documents of any kind and any size are read
-// completely and kept on this device. NOVA is given the parts that matter for each question.
+// completely and kept on this device. JC AI is given the parts that matter for each question.
 export function SkillsPanel({ initial, last, onSave, onClose, onMessage }: Props) {
   const [text, setText] = useState(initial.text)
   const [files, setFiles] = useState<SkillFile[]>(initial.files)
@@ -34,7 +34,7 @@ export function SkillsPanel({ initial, last, onSave, onClose, onMessage }: Props
       setReading(r => [...r, f.name])
       try {
         const body = (await extractFileText(f, extractPdfText)).trim() // the whole file, every page
-        if (!body) onMessage('bad', kind === 'pdf' ? `${f.name} has no selectable text (it may be a scan). Copy its text and paste it into the box instead.` : `NOVA found no readable text in ${f.name}.`)
+        if (!body) onMessage('bad', kind === 'pdf' ? `${f.name} has no selectable text (it may be a scan). Copy its text and paste it into the box instead.` : `JC AI found no readable text in ${f.name}.`)
         else {
           setFiles(cur => [...cur, { id: Math.random().toString(36).slice(2), name: f.name, size: f.size, text: body }])
           const note = approximateNote(kind, f.name)
@@ -56,8 +56,8 @@ export function SkillsPanel({ initial, last, onSave, onClose, onMessage }: Props
   return (
     <div className="skills-panel" role="region" aria-label="Skills">
       <h3>Skills</h3>
-      <p>Add anything NOVA should know or be good at: your CV, the job description, course notes, even a whole textbook. Documents of any kind and any size are read completely, and NOVA uses the parts that matter for each question.</p>
-      <textarea value={text} maxLength={SKILLS_TEXT_MAX} onChange={e => setText(e.target.value)} placeholder="e.g. I am a data analyst with 3 years of experience. The job is…" aria-label="Notes for NOVA" />
+      <p>Add anything JC AI should know or be good at: your CV, the job description, course notes, even a whole textbook. Documents of any kind and any size are read completely, and JC AI uses the parts that matter for each question.</p>
+      <textarea value={text} maxLength={SKILLS_TEXT_MAX} onChange={e => setText(e.target.value)} placeholder="e.g. I am a data analyst with 3 years of experience. The job is…" aria-label="Notes for JC AI" />
       {nearLimit && <small className="skills-limit">{text.length.toLocaleString()} of {SKILLS_TEXT_MAX.toLocaleString()} letters. Add longer text as a document instead.</small>}
 
       {(files.length > 0 || busy) && (

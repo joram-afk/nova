@@ -188,7 +188,7 @@ function PdfPage({ n, doc }: { n: number; doc: React.MutableRefObject<Awaited<Re
   )
 }
 
-// Editing a message you sent. Like editing in Claude: change the words, save, and ask NOVA again if you want a new answer.
+// Editing a message you sent. Like editing in Claude: change the words, save, and ask JC AI again if you want a new answer.
 export function NoteEditor({ initial, canAsk, onSave, onCancel }: { initial: string; canAsk: boolean; onSave: (text: string, ask: boolean) => void; onCancel: () => void }) {
   const [text, setText] = useState(initial)
   const ta = useRef<HTMLTextAreaElement>(null)

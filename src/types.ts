@@ -8,6 +8,6 @@ export interface Note { id: string; content: string; kind: NoteKind; created_at:
 export const NOTE_KINDS: Record<NoteKind, { tag: string; label: string }> = {
   note: { tag: 'NOTE', label: 'Your note' },
   transcript: { tag: 'HEARD', label: 'Heard' },
-  ai: { tag: 'NOVA', label: 'NOVA' },
+  ai: { tag: 'JC AI', label: 'JC AI' },
   screen: { tag: 'ON SCREEN', label: 'On screen' }
 }

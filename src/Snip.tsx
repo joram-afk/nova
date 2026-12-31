@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { containRect, cropRect } from './lib/screen'
 
-// The shared screen, frozen. Drag a box around what NOVA should read, then Send region.
+// The shared screen, frozen. Drag a box around what JC AI should read, then Send region.
 // "Whole screen" sends the entire frozen picture instead. Esc cancels, Enter sends.
 interface Props {
   url: string
@@ -40,8 +40,8 @@ export function SnipOverlay({ url, width, height, onDone, onCancel }: Props) {
   const sel = drag && { left: Math.min(drag.x0, drag.x1), top: Math.min(drag.y0, drag.y1), width: Math.abs(drag.x1 - drag.x0), height: Math.abs(drag.y1 - drag.y0) }
   const ok = done && Boolean(chosen())
   return (
-    <div className="snip" role="dialog" aria-label="Choose what NOVA should read">
-      <div className="snip-bar"><span>Drag a box around what NOVA should read</span></div>
+    <div className="snip" role="dialog" aria-label="Choose what JC AI should read">
+      <div className="snip-bar"><span>Drag a box around what JC AI should read</span></div>
       <div
         ref={box}
         className="snip-box"

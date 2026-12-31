@@ -56,7 +56,7 @@ export default function Auth() {
     <div className="login">
       <div className="login-card">
         <div className="login-logo">JC</div>
-        <h1>{signUp ? 'Create account' : 'Login Nova Copilot'}</h1>
+        <h1>{signUp ? 'Create account' : 'Login JC AI'}</h1>
         <p className="login-sub">{signUp ? 'Enter your details to get started.' : 'Welcome all. Sign in to continue.'}</p>
 
         <label htmlFor="login-email">Email</label>

@@ -1,3 +1,4 @@
+import { Icon } from './Icons'
 import { useEffect, useRef, useState } from 'react'
 import './features.css'
 import { speakable, speechChunks, draftKey } from './lib/speak'
@@ -8,10 +9,8 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
 }
 
 // Ideas for an empty chat. Tapping one puts it in the message box so it can be finished or sent.
-export function Starters({ mode, onPick }: { mode: string; onPick: (t: string) => void }) {
-  const ideas = mode === 'Interview'
-    ? ['Ask me common interview questions for ', 'Help me introduce myself for the role of ', 'What questions should I ask the interviewer?']
-    : ['Summarise the key points about ', 'Quiz me on ', 'Explain in simple words: ']
+export function Starters({ onPick }: { onPick: (t: string) => void }) {
+  const ideas = ['Summarise the key points about ', 'Quiz me on ', 'Explain in simple words: ']
   return <div className="starters">{ideas.map(t => <button key={t} type="button" onClick={() => onPick(t)}>{t.replace(/[ :]+$/, '')}</button>)}</div>
 }
 
@@ -37,7 +36,7 @@ export function ReadAloud({ text, lang }: { text: string; lang?: string }) {
     })
     mine.current = true; setOn(true)
   }
-  return <button type="button" className="copy act" aria-pressed={on} onClick={toggle}>{on ? 'Stop reading' : 'Listen'}</button>
+  return <button type="button" aria-pressed={on} aria-label={on ? 'Stop reading' : 'Listen'} title={on ? 'Stop reading' : 'Listen'} onClick={toggle}><Icon name={on ? 'close' : 'audio'} /></button>
 }
 
 // Keeps a half-typed message for each chat, even after a refresh.
