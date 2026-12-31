@@ -6,6 +6,7 @@ export interface Settings {
   style: 'short' | 'detailed'
   brain: 'fast' | 'smart'
   about: string
+  instructions: string
   memories: string[]
   learned: string[]
   learn: boolean
@@ -14,7 +15,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  lang: '', autoDefault: true, interval: 40, wake: true, style: 'short', brain: 'smart', about: '',
+  lang: '', autoDefault: true, interval: 40, wake: true, style: 'short', brain: 'smart', about: '', instructions: '',
   memories: [], learned: [], learn: true, chunk: 30, theme: 'midnight'
 }
 
