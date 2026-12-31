@@ -10,6 +10,7 @@ import SessionList from './SessionList'
 import ResetPassword from './ResetPassword'
 import { friendly, isOffline, OFFLINE_TEXT } from './lib/net'
 import { ReadAloud, Skeleton, Starters, useDraft, useDropAndPaste } from './Features'
+import { notifyAnswer, watchBreaks } from './lib/device'
 import Drawer, { NewChat } from './Shell'
 import { draftKey } from './lib/speak'
 import Dock from './Dock'
@@ -444,6 +445,7 @@ function App() {
     if (sendOnOpen.current && active?.id === sendOnOpen.current && notesFor === active.id && noteText) { sendOnOpen.current = ''; void sendAll() }
   }, [active?.id, notesFor, noteText])
   useEffect(() => setFind(null), [active?.id])
+  useEffect(() => watchBreaks(m => toast('good', `You have been here ${m} minutes. A short break may help.`)), [])
   async function createSession() {
     setError('')
     const name = title.trim() || `Chat ${new Date().toLocaleDateString()}`
@@ -1227,6 +1229,7 @@ function App() {
       const { data: saved, error } = await supabase.from('notes').insert({ session_id: a.id, content: text, kind: 'ai' }).select('id').single()
       if (error) { if (!sessionGone(error)) throw new Error(error.message) }
       else {
+        void notifyAnswer(text)
         // a regenerated answer replaces the old one, only once the new one is safely saved
         if (replaceId) await supabase.from('notes').delete().eq('id', replaceId)
         if (saved?.id) setTypingId(saved.id as string)
@@ -1422,7 +1425,8 @@ function App() {
         </div>
 
         {view === 'profile' && <Suspense fallback={waiting}><Profile user={auth.user} sessionCount={sessions.length} onDeleteAll={deleteAllData} onSignOut={() => void supabase.auth.signOut()} /></Suspense>}
-        {view === 'settings' && <Suspense fallback={waiting}><SettingsPage settings={settings} onChange={saveSettings} /></Suspense>}
+        {view === 'settings' && <Suspense fallback={waiting}><SettingsPage settings={settings} onChange={saveSettings} name={shownName} email={auth.user.email ?? ''} onSignOut={() => void supabase.auth.signOut()}
+          account={<Profile user={auth.user} sessionCount={sessions.length} onDeleteAll={deleteAllData} onSignOut={() => void supabase.auth.signOut()} />} /></Suspense>}
 
         {view === 'dashboard' && <NewChat hello={`${greeting}${shownName ? `, ${shownName}` : ''}`} text={first} setText={setFirst} onStart={t => void startChat(t)} />}
         {view === 'sessions' && !active && (
