@@ -7,7 +7,7 @@ function makeFakeElectron() {
   const calls = { shortcuts: [], sent: [], windows: [], ipc: {}, openExternal: [], mediaHandler: null, permHandler: null }
   class Win {
     constructor(o) { this.o = o; this.destroyed = false; this.visible = false; this.min = false; this.focused = true; this.events = {}; this.onceEvents = {}; this.log = []; calls.windows.push(this)
-      this.webContents = { send: (c, p) => calls.sent.push([this, c, p]), on: (e, f) => { (this.events['wc:' + e] ||= []).push(f) }, setWindowOpenHandler() {}, getURL: () => 'https://nova-copilot.vercel.app/' } }
+      this.webContents = { send: (c, p) => calls.sent.push([this, c, p]), on: (e, f) => { (this.events['wc:' + e] ||= []).push(f) }, setWindowOpenHandler() {}, getURL: () => 'https://joecopilot.vercel.app/' } }
     setMenuBarVisibility() {} loadURL(u) { this.url = u } loadFile(f) { this.file = f } setAlwaysOnTop(v) { this.log.push('top:' + v) }
     on(e, f) { (this.events[e] ||= []).push(f) } once(e, f) { this.onceEvents[e] = f }
     destroy() { this.destroyed = true }
@@ -15,7 +15,7 @@ function makeFakeElectron() {
     isDestroyed() { return this.destroyed } isVisible() { return this.visible } hide() { this.visible = false } showInactive() { this.visible = true } show() { this.visible = true; this.min = false; this.log.push('show') }
     setIgnoreMouseEvents(v) { this.ignore = v } isMinimized() { return this.min } isFocused() { return this.focused } restore() { this.min = false; this.log.push('restore') }
     minimize() { this.min = true; this.log.push('minimize') } focus() { this.log.push('focus') }
-    getMediaSourceId() { return this.o.title === 'NOVA COPILOT' ? 'window:99:0' : 'window:' + (100 + calls.windows.indexOf(this)) + ':0' }
+    getMediaSourceId() { return this.o.title === 'JC AI' ? 'window:99:0' : 'window:' + (100 + calls.windows.indexOf(this)) + ':0' }
   }
   const handlers = {}
   const electron = {
@@ -25,7 +25,7 @@ function makeFakeElectron() {
     globalShortcut: { register: (a, f) => { calls.shortcuts.push([a, f]); return !a.endsWith('+A') }, unregisterAll() {} },
     session: { defaultSession: { setPermissionRequestHandler: f => { calls.permHandler = f }, setDisplayMediaRequestHandler: (f, o) => { calls.mediaHandler = f; calls.mediaOpts = o } } },
     desktopCapturer: { getSources: async o => o.types.includes('window')
-      ? [{ id: 'window:99:0', name: 'NOVA COPILOT' }, { id: 'window:11:0', name: 'Zoom Meeting', thumbnail: pic, appIcon: null }, { id: 'screen:0:0', name: 'Screen 1', thumbnail: pic }]
+      ? [{ id: 'window:99:0', name: 'JC AI' }, { id: 'window:11:0', name: 'Zoom Meeting', thumbnail: pic, appIcon: null }, { id: 'screen:0:0', name: 'Screen 1', thumbnail: pic }]
       : [{ id: 'screen:0' }] },
     shell: { openExternal: u => calls.openExternal.push(u) },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) }
@@ -40,7 +40,7 @@ test('desktop main wires windows, hotkeys, media and ipc safely', async () => {
   try { require('./main.js') } finally { Module._load = orig }
   await new Promise(r => setImmediate(r))
   const main = calls.windows[0]
-  assert.strictEqual(main.url, 'https://nova-copilot.vercel.app')
+  assert.strictEqual(main.url, 'https://joecopilot.vercel.app')
   assert.strictEqual(main.o.webPreferences.contextIsolation, true)
   assert.strictEqual(main.o.webPreferences.nodeIntegration, false)
   assert.strictEqual(calls.shortcuts.length, 5)
@@ -67,9 +67,9 @@ test('desktop main wires windows, hotkeys, media and ipc safely', async () => {
   calls.ipc['overlay:ignore']({ sender: ov.webContents }, true)
   assert.strictEqual(ov.ignore, true)
   // permissions: only media/display-capture for NOVA's address
-  let allowed; calls.permHandler({ getURL: () => 'https://nova-copilot.vercel.app/x' }, 'media', v => { allowed = v }); assert.strictEqual(allowed, true)
+  let allowed; calls.permHandler({ getURL: () => 'https://joecopilot.vercel.app/x' }, 'media', v => { allowed = v }); assert.strictEqual(allowed, true)
   calls.permHandler({ getURL: () => 'https://evil.com' }, 'media', v => { allowed = v }); assert.strictEqual(allowed, false)
-  calls.permHandler({ getURL: () => 'https://nova-copilot.vercel.app' }, 'geolocation', v => { allowed = v }); assert.strictEqual(allowed, false)
+  calls.permHandler({ getURL: () => 'https://joecopilot.vercel.app' }, 'geolocation', v => { allowed = v }); assert.strictEqual(allowed, false)
   // meeting audio: the whole screen plus loopback sound, no picker
   let got; await calls.mediaHandler({ audioRequested: true }, v => { got = v })
   assert.deepStrictEqual(got, { video: { id: 'screen:0' }, audio: 'loopback' })

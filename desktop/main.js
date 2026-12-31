@@ -23,7 +23,7 @@ function sendToApp(channel, payload) {
 
 function createMain() {
   mainWin = new BrowserWindow({
-    width: 1200, height: 800, minWidth: 420, minHeight: 600, backgroundColor: '#0b0f1a', title: 'NOVA COPILOT',
+    width: 1200, height: 800, minWidth: 420, minHeight: 600, backgroundColor: '#0b0f1a', title: 'JC AI',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
   mainWin.setMenuBarVisibility(false)

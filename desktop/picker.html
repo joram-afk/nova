@@ -32,8 +32,8 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Choose what NOVA should watch</h1>
-  <p class="hint">One window works best. NOVA reads only that window, and its own floating panel never gets in the way.</p>
+  <h1>Choose what JC AI should watch</h1>
+  <p class="hint">One window works best. JC AI reads only that window, and its own floating panel never gets in the way.</p>
   <main id="list"><div class="empty">Looking for windows…</div></main>
   <footer>
     <span class="tip">Keep the window open on screen. A minimized window cannot be read.</span>
@@ -54,7 +54,7 @@
     if (s.icon) { const i = document.createElement('img'); i.src = s.icon; i.alt = ''; n.appendChild(i) }
     const t = document.createElement('span'); t.textContent = s.name || (s.kind === 'screen' ? 'Screen' : 'Window'); t.title = t.textContent; n.appendChild(t)
     b.appendChild(n)
-    if (s.kind === 'screen') { const m = document.createElement('div'); m.className = 'note'; m.textContent = "Whole screen: NOVA's panel may be in view"; b.appendChild(m) }
+    if (s.kind === 'screen') { const m = document.createElement('div'); m.className = 'note'; m.textContent = "Whole screen: JC AI's panel may be in view"; b.appendChild(m) }
     b.onclick = () => select(s.id)
     b.ondblclick = () => { select(s.id); window.picker.choose(s.id) }
     return b

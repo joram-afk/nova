@@ -3,7 +3,7 @@ const assert = require('node:assert')
 const { DEFAULT_URL, HOTKEYS, normalizeUrl, cleanOverlayState, cleanOverlayAction, isInternal, orderSources, pickerEntry } = require('./logic')
 
 test('normalizeUrl adds https, trims paths, rejects other schemes', () => {
-  assert.strictEqual(normalizeUrl('nova-copilot.vercel.app/x?y=1'), 'https://nova-copilot.vercel.app')
+  assert.strictEqual(normalizeUrl('joecopilot.vercel.app/x?y=1'), 'https://joecopilot.vercel.app')
   assert.strictEqual(normalizeUrl('  '), DEFAULT_URL)
   assert.strictEqual(normalizeUrl('javascript:alert(1)'), null)
   assert.strictEqual(normalizeUrl('file:///etc/passwd'), null)
@@ -23,9 +23,9 @@ test('cleanOverlayAction allows only known actions', () => {
   assert.strictEqual(cleanOverlayAction('ask'), null)
 })
 test('isInternal compares origins', () => {
-  assert.ok(isInternal('https://nova-copilot.vercel.app/a', 'https://nova-copilot.vercel.app'))
-  assert.ok(!isInternal('https://evil.com', 'https://nova-copilot.vercel.app'))
-  assert.ok(!isInternal('not a url', 'https://nova-copilot.vercel.app'))
+  assert.ok(isInternal('https://joecopilot.vercel.app/a', 'https://joecopilot.vercel.app'))
+  assert.ok(!isInternal('https://evil.com', 'https://joecopilot.vercel.app'))
+  assert.ok(!isInternal('not a url', 'https://joecopilot.vercel.app'))
 })
 test('hotkeys are unique', () => {
   assert.strictEqual(new Set(HOTKEYS.map(h => h.accelerator)).size, HOTKEYS.length)

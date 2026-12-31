@@ -1,5 +1,5 @@
 // Pure helpers for the desktop shell. No Electron imports, so they can be tested with plain Node.
-const DEFAULT_URL = 'https://nova-copilot.vercel.app'
+const DEFAULT_URL = 'https://joecopilot.vercel.app'
 
 const HOTKEYS = [
   { accelerator: 'CommandOrControl+Shift+Space', action: 'toggle-overlay' },
@@ -9,7 +9,7 @@ const HOTKEYS = [
   { accelerator: 'CommandOrControl+Alt+R', action: 'snip' } // drag a box around part of the shared screen
 ]
 
-// Accept "nova-copilot.vercel.app" or a full address. Only http(s) is allowed.
+// Accept "joecopilot.vercel.app" or a full address. Only http(s) is allowed.
 function normalizeUrl(input) {
   const raw = String(input || '').trim()
   if (!raw) return DEFAULT_URL

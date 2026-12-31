@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
-<title>NOVA overlay</title>
+<title>JC AI overlay</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #0b0f1a; color: #e8ecf6; font: 13px/1.45 system-ui, 'Segoe UI', sans-serif; overflow: hidden; }
@@ -27,11 +27,11 @@
 <div class="wrap">
   <header>
     <span class="dot" id="dot" title="Microphone"></span>
-    <span class="title" id="title">NOVA</span>
+    <span class="title" id="title">JC AI</span>
     <button id="lock" title="Click-through: clicks pass to the window underneath. Hover here to turn it off.">⌖</button>
     <button id="close" title="Hide (Ctrl+Shift+Space)">✕</button>
   </header>
-  <main id="text" class="empty">Waiting for NOVA…</main>
+  <main id="text" class="empty">Waiting for JC AI…</main>
   <div class="bar">
     <input id="note" placeholder="Type a question…" maxlength="2000" />
     <button id="ask" title="Ctrl+Shift+A">Ask</button>
@@ -47,7 +47,7 @@
   window.overlay.onState(s => {
     $('dot').classList.toggle('on', s.listening || s.capturing)
     $('listen').classList.toggle('active', s.listening || s.capturing)
-    $('title').textContent = s.busy ? 'NOVA · thinking…' : (s.title ? 'NOVA · ' + s.title : 'NOVA')
+    $('title').textContent = s.busy ? 'JC AI · thinking…' : (s.title ? 'JC AI · ' + s.title : 'JC AI')
     const t = $('text')
     t.textContent = s.text || 'No suggestion yet. Press Mic, then Ask.'
     t.classList.toggle('empty', !s.text)

@@ -1,7 +1,7 @@
 {
   "name": "nova-desktop",
   "version": "1.0.0",
-  "description": "NOVA COPILOT desktop shell",
+  "description": "JC AI desktop shell",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -15,7 +15,7 @@
   },
   "build": {
     "appId": "app.nova.copilot",
-    "productName": "NOVA Copilot",
+    "productName": "JC AI",
     "files": ["main.js", "logic.js", "preload.js", "overlay.html", "overlay-preload.js", "picker.html", "picker-preload.js"],
     "win": { "target": "nsis" },
     "nsis": { "oneClick": true, "perMachine": false }
