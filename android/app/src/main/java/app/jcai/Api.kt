@@ -93,6 +93,14 @@ class Api(context: Context) {
         authed("POST", "$DB/rest/v1/notes", JSONObject().put("session_id", chat).put("kind", note.kind).put("content", note.content).toString())
     }
 
+    fun askImage(jpeg: ByteArray, history: List<Note>): String {
+        val notes = JSONArray()
+        history.takeLast(12).forEach { notes.put(JSONObject().put("kind", it.kind).put("content", it.content)) }
+        val body = JSONObject().put("task", "image").put("mode", "Meeting").put("style", "short").put("notes", notes)
+            .put("image", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)).put("timeZone", TimeZone.getDefault().id)
+        return JSONObject(authed("POST", "$SITE/api/assist", body.toString())).getString("text")
+    }
+
     fun ask(history: List<Note>): String {
         val notes = JSONArray()
         history.takeLast(20).forEach { notes.put(JSONObject().put("kind", it.kind).put("content", it.content)) }
