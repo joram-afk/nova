@@ -10,7 +10,7 @@ android {
     applicationId = "app.jcai"
     minSdk = 26
     targetSdk = 35
-    versionCode = 1
+    versionCode = (project.findProperty("buildNumber") as String?)?.toInt() ?: 1
     versionName = "0.1"
     // the public (anon) key, never the service role key
     buildConfigField("String", "SUPABASE_KEY", "\"${System.getenv("SUPABASE_ANON_KEY") ?: ""}\"")
