@@ -13,13 +13,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.10.2
+      # the same signing key every time, so a new APK installs over the old one
+      - name: Use the permanent signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE" || { echo "Add the ANDROID_KEYSTORE_B64 secret first"; exit 1; }
+          mkdir -p ~/.android
+          echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
       - name: Build the APK
         working-directory: android
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           test -n "$SUPABASE_ANON_KEY" || { echo "Add the SUPABASE_ANON_KEY secret first"; exit 1; }
-          gradle assembleDebug --no-daemon
+          gradle assembleDebug --no-daemon -PbuildNumber=${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
           name: JC-AI-Android
