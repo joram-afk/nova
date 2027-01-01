@@ -11,7 +11,7 @@ private const val DB = "https://xgmzmswixpgpketgxbwr.supabase.co"
 private const val SITE = "https://joecopilot.vercel.app"
 
 data class Chat(val id: String, val title: String)
-data class Note(val kind: String, val content: String)
+data class Note(val kind: String, val content: String, val id: String = "")
 
 /** The same accounts, chats and AI server as the website. All calls block, so run them off the main thread. */
 class Api(context: Context) {
@@ -79,8 +79,8 @@ class Api(context: Context) {
         Chat(it.getString("id"), it.getString("title"))
     }
 
-    fun notes(chat: String) = list(authed("GET", "$DB/rest/v1/notes?select=kind,content&session_id=eq.$chat&order=created_at.asc")) {
-        Note(it.getString("kind"), it.getString("content"))
+    fun notes(chat: String) = list(authed("GET", "$DB/rest/v1/notes?select=id,kind,content&session_id=eq.$chat&order=created_at.asc")) {
+        Note(it.getString("kind"), it.getString("content"), it.getString("id"))
     }
 
     fun newChat(title: String): Chat {
@@ -89,8 +89,11 @@ class Api(context: Context) {
         return Chat(j.getString("id"), j.getString("title"))
     }
 
-    fun save(chat: String, note: Note) {
-        authed("POST", "$DB/rest/v1/notes", JSONObject().put("session_id", chat).put("kind", note.kind).put("content", note.content).toString())
+    fun remove(table: String, id: String) { authed("DELETE", "$DB/rest/v1/$table?id=eq.$id") }
+
+    fun save(chat: String, note: Note): Note {
+        val saved = authed("POST", "$DB/rest/v1/notes", JSONObject().put("session_id", chat).put("kind", note.kind).put("content", note.content).toString())
+        return note.copy(id = JSONArray(saved).getJSONObject(0).getString("id"))
     }
 
     fun askImage(jpeg: ByteArray, history: List<Note>): String {
@@ -101,10 +104,10 @@ class Api(context: Context) {
         return JSONObject(authed("POST", "$SITE/api/assist", body.toString())).getString("text")
     }
 
-    fun ask(history: List<Note>): String {
+    fun ask(history: List<Note>, web: Boolean): String {
         val notes = JSONArray()
         history.takeLast(20).forEach { notes.put(JSONObject().put("kind", it.kind).put("content", it.content)) }
-        val body = JSONObject().put("mode", "Meeting").put("notes", notes).put("style", "short").put("timeZone", TimeZone.getDefault().id)
+        val body = JSONObject().put("mode", "Meeting").put("notes", notes).put("style", "short").put("web", web).put("timeZone", TimeZone.getDefault().id)
         return JSONObject(authed("POST", "$SITE/api/assist", body.toString())).getString("text")
     }
 }
