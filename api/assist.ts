@@ -661,7 +661,9 @@ export default async function handler(req: any, res: any) {
     task === 'file' ? [{ text: fileFor(320000, 8000) }] :
     task === 'transcribe' ? [{ inlineData: { mimeType: audioMime, data: audio } }, { text: 'Transcribe this audio.' }]
     : task === 'screen' ? [{ inlineData: { mimeType: 'image/jpeg', data: image } }, { text: 'Read this screen.' }]
-    : task === 'image' ? [{ inlineData: { mimeType: 'image/jpeg', data: image } }, { text: text.trim() ? `Conversation so far (context only):\n${text}\n\nNow answer the image.` : 'Answer this image.' }]
+    : task === 'image' ? [{ inlineData: { mimeType: 'image/jpeg', data: image } },
+      // further pictures sent with the same message: one answer covers them all
+      ...(Array.isArray(req.body?.images) ? req.body.images.slice(0, 7).filter((d: unknown) => typeof d === 'string' && d.length < 1500000).map((data: string) => ({ inlineData: { mimeType: 'image/jpeg', data } })) : []), { text: text.trim() ? `Conversation so far (context only):\n${text}\n\nNow answer the image.` : 'Answer this image.' }]
     : [{ text }]
   const stop = new AbortController() // fired when a backup answers first, so Gemini stops working
   // Web: the question needs current facts, or the user switched Web on. With a Tavily key the results come first and go to every model.
