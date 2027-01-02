@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -68,10 +70,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.data?.scheme == "app.jcai") { setIntent(intent); recreate() }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val api = Api(applicationContext)
+        val returned = intent?.data?.takeIf { it.scheme == "app.jcai" }?.getQueryParameter("code")
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         setContent {
             val local = getSharedPreferences("ui", MODE_PRIVATE)
             var theme by remember { mutableStateOf(local.getString("theme", "orbit") ?: "orbit") }
@@ -79,6 +87,10 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme(theme)) {
                 Surface(Modifier.fillMaxSize()) {
                     var signedIn by remember { mutableStateOf(api.signedIn) }
+                    var code by remember { mutableStateOf(returned) }
+                    LaunchedEffect(code) {
+                        code?.let { c -> runCatching { withContext(Dispatchers.IO) { api.finishGoogle(c) } }.onSuccess { signedIn = true }; code = null }
+                    }
                     var settings by remember { mutableStateOf(false) }
                     fun out() { api.signOut(); signedIn = false; settings = false }
                     if (signedIn) {
@@ -122,6 +134,8 @@ private fun Login(api: Api, done: () -> Unit) {
                 busy = false
             }
         }) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Sign in") }
+        val here = LocalContext.current
+        OutlinedButton(onClick = { here.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.googleUrl()))) }, modifier = Modifier.fillMaxWidth()) { Text("Continue with Google") }
         TextButton(enabled = !busy && email.isNotBlank() && password.length >= 6, onClick = {
             busy = true
             message = ""
@@ -163,6 +177,11 @@ private fun Home(api: Api, openSettings: () -> Unit) {
     }
     var photo by remember { mutableStateOf(Uri.EMPTY) }
 
+    var dots by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    var readAloud by remember { mutableStateOf(false) }
+    fun speak(words: String) { voice.value?.speak(pretty(words).text.take(3900), TextToSpeech.QUEUE_FLUSH, null, "answer") }
     suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
     fun work(block: suspend () -> Unit) {
         busy = true
@@ -188,6 +207,9 @@ private fun Home(api: Api, openSettings: () -> Unit) {
         shown = 0
         typing = saved.id
         notes = notes + saved
+        if (readAloud) speak(reply)
+        val state = android.app.ActivityManager.RunningAppProcessInfo().also { android.app.ActivityManager.getMyMemoryState(it) }
+        if (state.importance != android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) notifyAnswer(context, reply)
     }
     var files by remember { mutableStateOf(listOf<Uri>()) }
     fun isImage(u: Uri) = context.contentResolver.getType(u)?.startsWith("image/") == true || u == photo
@@ -200,24 +222,26 @@ private fun Home(api: Api, openSettings: () -> Unit) {
         work {
             val c = current(question.ifEmpty { "Files" })
             val images = sending.filter { isImage(it) }
-            val jpegs = io { images.map { shrink(context, it) } }
+            val pdfs = sending.filter { context.contentResolver.getType(it) == "application/pdf" }
+            val jpegs = io { (images.map { shrink(context, it) } + pdfs.flatMap { pdfPages(context, it) }).take(8) }
             val documents = io {
-                sending.filterNot { isImage(it) }.map { u ->
-                    val body = context.contentResolver.openInputStream(u)!!.bufferedReader().use { it.readText() }.take(20000)
+                sending.filterNot { isImage(it) || it in pdfs }.map { u ->
+                    val body = documentText(context, u).take(20000)
                     "[File: ${nameOf(context, u)}]\n$body"
                 }
             }
             documents.forEach { notes = notes + io { api.save(c.id, Note("screen", it)) } }
-            images.forEach { u -> notes = notes + io { api.save(c.id, Note("note", "▣ Image shared · ${nameOf(context, u)}")) } }
+            (images + pdfs).forEach { u -> notes = notes + io { api.save(c.id, Note("note", "▣ Image shared · ${nameOf(context, u)}")) } }
             if (question.isNotEmpty()) notes = notes + io { api.save(c.id, Note("note", question)) }
             answer(c.id, io { if (jpegs.isEmpty()) api.ask(notes, web) else api.askImages(jpegs, notes) })
         }
     }
     fun attach(list: List<Uri>) {
-        val readable = list.filter { isImage(it) || context.contentResolver.getType(it)?.startsWith("text/") == true }
-        if (readable.size < list.size) message = "Only images and text files can be read for now"
+        val readable = list.filter { u -> val t = context.contentResolver.getType(u).orEmpty(); isImage(u) || t.startsWith("text/") || t == "application/pdf" || t.endsWith("wordprocessingml.document") }
+        if (readable.size < list.size) message = "Only images, PDF, Word (.docx) and text files can be read"
         files = (files + readable).take(8)
     }
+    fun ask(prompt: String) { text = prompt; send() }
     fun regenerate(old: Note) {
         val c = chat ?: return
         if (busy) return
@@ -260,6 +284,17 @@ private fun Home(api: Api, openSettings: () -> Unit) {
             }
         }
     }) {
+        renaming?.let { title ->
+            AlertDialog({ renaming = null }, { TextButton(onClick = {
+                val c = chat ?: return@TextButton
+                renaming = null
+                if (title.isNotBlank()) work { io { api.rename(c.id, title) }; val next = c.copy(title = title); chat = next; chats = chats.map { if (it.id == c.id) next else it } }
+            }) { Text("Save") } }, title = { Text("Rename chat") }, text = { OutlinedTextField(title, { renaming = it }) })
+        }
+        if (deleting) AlertDialog({ deleting = false }, { TextButton(onClick = {
+            deleting = false
+            chat?.let { c -> work { io { api.remove("sessions", c.id) }; chats = chats - c; chat = null; notes = emptyList() } }
+        }) { Text("Delete") } }, title = { Text("Delete this chat?") }, text = { Text("This cannot be undone.") })
         Box(Modifier.fillMaxSize()) {
             Network()
             Scaffold(
@@ -270,10 +305,23 @@ private fun Home(api: Api, openSettings: () -> Unit) {
                         navigationIcon = { OutlinedIconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Outlined.Menu, "Menu") } },
                         actions = {
                             OutlinedIconButton(onClick = { open(null) }) { Icon(Icons.Outlined.EditNote, "New chat") }
-                            chat?.let { c ->
-                                IconButton(onClick = {
-                                    if (!busy) work { io { api.remove("sessions", c.id) }; chats = chats - c; chat = null; notes = emptyList() }
-                                }) { Icon(Icons.Outlined.Delete, "Delete chat") }
+                            Box {
+                                IconButton(onClick = { dots = true }) { Icon(Icons.Outlined.MoreVert, "Chat options") }
+                                DropdownMenu(dots, { dots = false }) {
+                                    @Composable fun item(label: String, click: () -> Unit) = DropdownMenuItem({ Text(label) }, { dots = false; click() }, enabled = !busy)
+                                    item(if (readAloud) "Read answers aloud  ✓" else "Read answers aloud") { readAloud = !readAloud; if (!readAloud) voice.value?.stop() }
+                                    if (notes.isNotEmpty()) {
+                                        item("Summarise chat") { ask("Summarise this chat briefly.") }
+                                        item("Quiz me") { ask("Quiz me with 5 questions on this chat, one at a time.") }
+                                        item("Flashcards") { ask("Make flashcards from this chat as a table: question and answer.") }
+                                        item("Explain simply") { ask("Explain your last answer in simple words.") }
+                                        item("Share chat") {
+                                            val all = notes.joinToString("\n\n") { (if (it.kind == "ai") "JC AI: " else "Me: ") + it.content }
+                                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, all), "Share"))
+                                        }
+                                    }
+                                    chat?.let { c -> item("Rename") { renaming = c.title }; item("Delete chat") { deleting = true } }
+                                }
                             }
                         })
                 },
@@ -292,7 +340,7 @@ private fun Home(api: Api, openSettings: () -> Unit) {
                                         DropdownMenu(menu, { menu = false }) {
                                             DropdownMenuItem({ Text("Camera") }, { menu = false; photo = FileProvider.getUriForFile(context, "app.jcai.files", File(context.cacheDir, "photo-${System.currentTimeMillis()}.jpg")); camera.launch(photo) }, leadingIcon = { Icon(Icons.Outlined.CameraAlt, null) })
                                             DropdownMenuItem({ Text("Photos or screenshots") }, { menu = false; gallery.launch("image/*") }, leadingIcon = { Icon(Icons.Outlined.Image, null) })
-                                            DropdownMenuItem({ Text("Text file") }, { menu = false; gallery.launch("text/*") })
+                                            DropdownMenuItem({ Text("PDF, Word or text file") }, { menu = false; gallery.launch("*/*") })
                                         }
                                     }
                                     Spacer(Modifier.width(8.dp))
@@ -421,3 +469,35 @@ private fun friendly(e: Throwable) =
 private fun nameOf(context: Context, uri: Uri): String =
     context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "photo.jpg"
+
+// the first pages of a PDF become pictures, which the AI can read
+private fun pdfPages(context: Context, uri: Uri): List<ByteArray> =
+    context.contentResolver.openFileDescriptor(uri, "r")!!.use { file ->
+        android.graphics.pdf.PdfRenderer(file).use { pdf ->
+            (0 until minOf(pdf.pageCount, 8)).map { i ->
+                pdf.openPage(i).use { page ->
+                    val bitmap = Bitmap.createBitmap(1000, 1000 * page.height / page.width, Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bitmap, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+                }
+            }
+        }
+    }
+
+private fun documentText(context: Context, uri: Uri): String = context.contentResolver.openInputStream(uri)!!.use { input ->
+    if (context.contentResolver.getType(uri)?.endsWith("wordprocessingml.document") != true) input.bufferedReader().readText()
+    else java.util.zip.ZipInputStream(input).let { zip ->
+        generateSequence { zip.nextEntry }.firstOrNull { it.name == "word/document.xml" } ?: error("That Word file could not be read")
+        zip.bufferedReader().readText().replace("</w:p>", "\n").replace(Regex("<[^>]+>"), "").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    }
+}
+
+private fun notifyAnswer(context: Context, answer: String) {
+    val manager = context.getSystemService(android.app.NotificationManager::class.java)
+    manager.createNotificationChannel(android.app.NotificationChannel("answers", "Answers", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+    val open = android.app.PendingIntent.getActivity(context, 0,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), android.app.PendingIntent.FLAG_IMMUTABLE)
+    manager.notify(1, android.app.Notification.Builder(context, "answers").setSmallIcon(android.R.drawable.stat_notify_chat)
+        .setContentTitle("JC AI has answered").setContentText(answer.take(100)).setContentIntent(open).setAutoCancel(true).build())
+}

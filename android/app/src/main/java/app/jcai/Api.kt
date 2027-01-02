@@ -34,7 +34,7 @@ class Api(context: Context) {
 
     private fun call(method: String, url: String, body: String?, token: String?): Pair<Int, String> {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.requestMethod = method
+        c.requestMethod = method // Android accepts PATCH
         c.connectTimeout = 20_000
         c.readTimeout = 90_000
         c.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
@@ -79,6 +79,18 @@ class Api(context: Context) {
         signIn(email, password)
         return true
     }
+
+    // Google sign-in happens in the browser. The one-time verifier means only this app can finish it (PKCE).
+    fun googleUrl(): String {
+        val verifier = android.util.Base64.encodeToString(ByteArray(48).also { java.security.SecureRandom().nextBytes(it) }, 11)
+        store.edit().putString("verifier", verifier).apply()
+        val challenge = android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), 11)
+        return "$DB/auth/v1/authorize?provider=google&redirect_to=app.jcai://login&code_challenge=$challenge&code_challenge_method=s256"
+    }
+    fun finishGoogle(code: String) =
+        token("pkce", JSONObject().put("auth_code", code).put("code_verifier", store.getString("verifier", "")))
+
+    fun rename(chat: String, title: String) { authed("PATCH", "$DB/rest/v1/sessions?id=eq.$chat", JSONObject().put("title", title).toString()) }
 
     fun signOut() = store.edit().clear().apply()
 
