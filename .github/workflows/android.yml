@@ -19,8 +19,8 @@ jobs:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
           test -n "$KEYSTORE" || { echo "Add the ANDROID_KEYSTORE_B64 secret first"; exit 1; }
-          mkdir -p ~/.android
-          echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/jc.keystore"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/jc.keystore" >> "$GITHUB_ENV"
       - name: Build the APK
         working-directory: android
         env:
