@@ -1,4 +1,9 @@
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap');
 /* the login screen's network pattern, very faint, behind the app */
 body { isolation: isolate; } /* keeps the pattern above the page colour but behind everything else */
 body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url('./login-bg.svg') center / cover; opacity: .12; }
 :root[data-theme='light'] body::before { opacity: .35; }
+
+/* Orbit theme: faint rings and a serif for headlines */
+:root[data-theme='orbit'] body::before { background: radial-gradient(circle at 90% 8%, rgba(255,180,84,.18), transparent 40%), repeating-radial-gradient(circle at 90% 8%, transparent 0 69px, rgba(86,214,255,.09) 70px 71px); opacity: 1; }
+:root[data-theme='orbit'] :is(h1, h2, h3) { font-family: Fraunces, serif; }
