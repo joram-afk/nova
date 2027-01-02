@@ -56,6 +56,14 @@ function light(hex) {
   return fromHsl(h, s, 1 - l)
 }
 
+// Orbit: deep teal-black surfaces, amber accent, cyan second accent.
+function orbit(hex) {
+  const [h, s, l] = toHsl(hex)
+  if (h >= 240 && h <= 290 && s > 0.15) return l > 0.5 ? fromHsl(34, 1, Math.min(l, 0.76)) : fromHsl(190, 0.45, l)
+  if (h >= 200 && h < 240) return l > 0.7 ? fromHsl(40, 0.45, l) : fromHsl(192, Math.max(s, l < 0.3 ? 0.55 : 0.18), l)
+  return hex
+}
+
 export function buildThemeCss(colors) {
   const block = (sel, scheme, map, dock) =>
     `${sel}{color-scheme:${scheme};${colors.map(c => `${v(c)}:${map(c)}`).join(';')};--cdock:${dock}}`
@@ -63,6 +71,7 @@ export function buildThemeCss(colors) {
   for (const [id, delta] of Object.entries(DARK)) {
     css += '\n' + block(`:root[data-theme="${id}"],[data-preview="${id}"]`, 'dark', c => shift(c, delta), DOCK)
   }
+  css += '\n' + block(':root[data-theme="orbit"],[data-preview="orbit"]', 'dark', orbit, 'rgba(7,22,26,.96)')
   css += '\n' + block(':root[data-theme="light"],[data-preview="light"]', 'light', light, 'rgba(243,244,248,.96)')
   return css
 }
