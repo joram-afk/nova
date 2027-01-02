@@ -71,6 +71,15 @@ class Api(context: Context) {
     fun signIn(email: String, password: String) =
         token("password", JSONObject().put("email", email.trim()).put("password", password))
 
+    /** True when the account is ready now; false when an email confirmation is needed first. */
+    fun signUp(email: String, password: String): Boolean {
+        val (code, text) = call("POST", "$DB/auth/v1/signup", JSONObject().put("email", email.trim()).put("password", password).toString(), null)
+        if (code >= 400) fail(code, text)
+        if (!JSONObject(text).has("access_token")) return false
+        signIn(email, password)
+        return true
+    }
+
     fun signOut() = store.edit().clear().apply()
 
     /** A signed-in request. An expired sign-in is renewed once. */
@@ -110,11 +119,12 @@ class Api(context: Context) {
         return note.copy(id = JSONArray(saved).getJSONObject(0).getString("id"))
     }
 
-    fun askImage(jpeg: ByteArray, history: List<Note>): String {
+    fun askImages(jpegs: List<ByteArray>, history: List<Note>): String {
+        fun b64(d: ByteArray) = android.util.Base64.encodeToString(d, android.util.Base64.NO_WRAP)
         val notes = JSONArray()
         history.takeLast(12).forEach { notes.put(JSONObject().put("kind", it.kind).put("content", it.content)) }
         val body = JSONObject().put("task", "image").put("mode", "Meeting").put("style", "short").put("notes", notes)
-            .put("image", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)).put("timeZone", TimeZone.getDefault().id)
+            .put("image", b64(jpegs.first())).put("images", JSONArray(jpegs.drop(1).map { b64(it) })).put("timeZone", TimeZone.getDefault().id)
         return JSONObject(authed("POST", "$SITE/api/assist", body.toString())).getString("text")
     }
 

@@ -118,10 +118,20 @@ private fun Login(api: Api, done: () -> Unit) {
             scope.launch {
                 runCatching { withContext(Dispatchers.IO) { api.signIn(email, password) } }
                     .onSuccess { done() }
-                    .onFailure { message = it.message ?: "Sign-in failed" }
+                    .onFailure { message = friendly(it) }
                 busy = false
             }
-        }) { Text(if (busy) "Signing you in…" else "Sign in") }
+        }) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Sign in") }
+        TextButton(enabled = !busy && email.isNotBlank() && password.length >= 6, onClick = {
+            busy = true
+            message = ""
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { api.signUp(email, password) } }
+                    .onSuccess { if (it) done() else message = "Check your email to confirm your account, then sign in." }
+                    .onFailure { message = friendly(it) }
+                busy = false
+            }
+        }) { Text("New here? Create account with these details") }
         Text(message, color = MaterialTheme.colorScheme.error)
     }
 }
@@ -151,14 +161,14 @@ private fun Home(api: Api, openSettings: () -> Unit) {
         voice.value = TextToSpeech(context) {}
         onDispose { voice.value?.shutdown() }
     }
-    val photo = remember { FileProvider.getUriForFile(context, "app.jcai.files", File(context.cacheDir, "photo.jpg")) }
+    var photo by remember { mutableStateOf(Uri.EMPTY) }
 
     suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
     fun work(block: suspend () -> Unit) {
         busy = true
         message = ""
         scope.launch {
-            runCatching { block() }.onFailure { message = it.message ?: "Something went wrong" }
+            runCatching { block() }.onFailure { message = friendly(it) }
             busy = false
             loading = false
         }
@@ -179,15 +189,34 @@ private fun Home(api: Api, openSettings: () -> Unit) {
         typing = saved.id
         notes = notes + saved
     }
+    var files by remember { mutableStateOf(listOf<Uri>()) }
+    fun isImage(u: Uri) = context.contentResolver.getType(u)?.startsWith("image/") == true || u == photo
     fun send() {
         val question = text.trim()
-        if (question.isEmpty() || busy) return
+        val sending = files
+        if ((question.isEmpty() && sending.isEmpty()) || busy) return
         text = ""
+        files = emptyList()
         work {
-            val c = current(question)
-            notes = notes + io { api.save(c.id, Note("note", question)) }
-            answer(c.id, io { api.ask(notes, web) })
+            val c = current(question.ifEmpty { "Files" })
+            val images = sending.filter { isImage(it) }
+            val jpegs = io { images.map { shrink(context, it) } }
+            val documents = io {
+                sending.filterNot { isImage(it) }.map { u ->
+                    val body = context.contentResolver.openInputStream(u)!!.bufferedReader().use { it.readText() }.take(20000)
+                    "[File: ${nameOf(context, u)}]\n$body"
+                }
+            }
+            documents.forEach { notes = notes + io { api.save(c.id, Note("screen", it)) } }
+            images.forEach { u -> notes = notes + io { api.save(c.id, Note("note", "▣ Image shared · ${nameOf(context, u)}")) } }
+            if (question.isNotEmpty()) notes = notes + io { api.save(c.id, Note("note", question)) }
+            answer(c.id, io { if (jpegs.isEmpty()) api.ask(notes, web) else api.askImages(jpegs, notes) })
         }
+    }
+    fun attach(list: List<Uri>) {
+        val readable = list.filter { isImage(it) || context.contentResolver.getType(it)?.startsWith("text/") == true }
+        if (readable.size < list.size) message = "Only images and text files can be read for now"
+        files = (files + readable).take(8)
     }
     fun regenerate(old: Note) {
         val c = chat ?: return
@@ -200,17 +229,8 @@ private fun Home(api: Api, openSettings: () -> Unit) {
             answer(c.id, reply)
         }
     }
-    fun sendImage(uri: Uri) {
-        if (busy) return
-        work {
-            val jpeg = io { shrink(context, uri) }
-            val c = current("Photo")
-            notes = notes + io { api.save(c.id, Note("note", "▣ Image shared · photo.jpg")) }
-            answer(c.id, io { api.askImage(jpeg, notes) })
-        }
-    }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(::sendImage) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { if (it) sendImage(photo) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { attach(it) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { if (it) files = (files + photo).take(8) }
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { text = "$text $it".trim() }
     }
@@ -262,6 +282,7 @@ private fun Home(api: Api, openSettings: () -> Unit) {
                         if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
                         Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                             Column(Modifier.padding(8.dp)) {
+                                files.forEach { u -> InputChip(false, { files = files - u }, { Text(nameOf(context, u).takeLast(24) + "  ✕") }) }
                                 TextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ask JC AI anything") }, maxLines = 5,
                                     colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
@@ -269,8 +290,9 @@ private fun Home(api: Api, openSettings: () -> Unit) {
                                     Box {
                                         OutlinedIconButton(onClick = { menu = true }) { Icon(Icons.Outlined.Add, "Attach") }
                                         DropdownMenu(menu, { menu = false }) {
-                                            DropdownMenuItem({ Text("Camera") }, { menu = false; camera.launch(photo) }, leadingIcon = { Icon(Icons.Outlined.CameraAlt, null) })
-                                            DropdownMenuItem({ Text("Photo or screenshot") }, { menu = false; gallery.launch("image/*") }, leadingIcon = { Icon(Icons.Outlined.Image, null) })
+                                            DropdownMenuItem({ Text("Camera") }, { menu = false; photo = FileProvider.getUriForFile(context, "app.jcai.files", File(context.cacheDir, "photo-${System.currentTimeMillis()}.jpg")); camera.launch(photo) }, leadingIcon = { Icon(Icons.Outlined.CameraAlt, null) })
+                                            DropdownMenuItem({ Text("Photos or screenshots") }, { menu = false; gallery.launch("image/*") }, leadingIcon = { Icon(Icons.Outlined.Image, null) })
+                                            DropdownMenuItem({ Text("Text file") }, { menu = false; gallery.launch("text/*") })
                                         }
                                     }
                                     Spacer(Modifier.width(8.dp))
@@ -280,7 +302,7 @@ private fun Home(api: Api, openSettings: () -> Unit) {
                                         runCatching { speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)) }
                                             .onFailure { message = "Voice typing is not available on this phone" }
                                     }) { Icon(Icons.Outlined.Mic, "Speak") }
-                                    FilledIconButton(onClick = { send() }, enabled = text.isNotBlank() && !busy) { Icon(Icons.Outlined.ArrowUpward, "Send") }
+                                    FilledIconButton(onClick = { send() }, enabled = (text.isNotBlank() || files.isNotEmpty()) && !busy) { Icon(Icons.Outlined.ArrowUpward, "Send") }
                                 }
                             }
                         }
@@ -288,6 +310,7 @@ private fun Home(api: Api, openSettings: () -> Unit) {
                 }
             ) { space ->
                 LazyColumn(Modifier.fillMaxSize().padding(space).padding(horizontal = 16.dp), scroll, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (loading) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator() } }
                     if (loading) item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { repeat(4) { Pulse(Modifier.fillMaxWidth(if (it % 2 == 0) 1f else 0.7f).height(56.dp)) } } }
                     if (notes.isEmpty() && !busy && !loading) item {
                         Column(Modifier.fillParentMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -332,8 +355,9 @@ private fun Action(icon: ImageVector, label: String, click: () -> Unit) =
 
 @Composable
 private fun Pulse(modifier: Modifier) {
-    val alpha by rememberInfiniteTransition(label = "p").animateFloat(0.06f, 0.18f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
-    Box(modifier.background(Color.White.copy(alpha = alpha), RoundedCornerShape(16.dp)))
+    val x by rememberInfiniteTransition(label = "p").animateFloat(-600f, 1400f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "x")
+    val shine = Brush.linearGradient(listOf(Color.White.copy(0.06f), Color.White.copy(0.2f), Color.White.copy(0.06f)), Offset(x, 0f), Offset(x + 400f, 200f))
+    Box(modifier.background(shine, RoundedCornerShape(16.dp)))
 }
 
 @Composable
@@ -384,9 +408,16 @@ private fun pretty(raw: String) = buildAnnotatedString {
 // photos are shrunk before sending, so they upload quickly
 private fun shrink(context: Context, uri: Uri): ByteArray {
     val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-        val scale = minOf(1f, 1600f / maxOf(info.size.width, info.size.height))
+        val scale = minOf(1f, 1280f / maxOf(info.size.width, info.size.height))
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.setTargetSize(maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt()))
     }
-    return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+    return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
 }
+
+private fun friendly(e: Throwable) =
+    if (e is java.io.IOException) "Can't reach JC AI. Check your internet, or try mobile data, then try again." else e.message ?: "Something went wrong"
+
+private fun nameOf(context: Context, uri: Uri): String =
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "photo.jpg"
