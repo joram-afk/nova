@@ -871,9 +871,17 @@ function App() {
       await loadNotes(a.id)
       await new Promise(r => setTimeout(r, 60)) // let the new note reach notesRef before the files are read
     }
-    for (const it of items) {
+    // several pictures sent together get one answer
+    const pictures = items.filter(x => x.kind === 'image' && x.jpeg)
+    const rest = pictures.slice(1, 8)
+    for (const p of rest) {
+      const { data, error } = await supabase.from('notes').insert({ session_id: a.id, content: `▣ Image shared · ${p.file.name}` }).select('id').single()
+      if (error) { setError(error.message); return }
+      if (data) await fileStore.save(String(data.id), { blob: p.file, name: p.file.name, type: p.file.type })
+    }
+    for (const it of items.filter(x => !rest.includes(x))) {
       for (let i = 0; i < 100 && readBusyRef.current; i++) await new Promise(r => setTimeout(r, 300)) // one file at a time
-      if (it.kind === 'image' && it.jpeg) await readImage(it.jpeg, true, it.file)
+      if (it.kind === 'image' && it.jpeg) await readImage(it.jpeg, true, it.file, rest.map(x => x.jpeg as string))
       else if (it.kind === 'audio') await transcribeChunk(it.file)
       else await readDocument(it.file, it.text)
     }
@@ -953,7 +961,7 @@ function App() {
   }
   // answer = true: the user shared this image on purpose, so JC AI answers it directly (like a typed message).
   // answer = false: automatic screen watching, which only notes what is on screen as background.
-  async function readImage(b64: string, answer = false, original?: File): Promise<ReadResult> {
+  async function readImage(b64: string, answer = false, original?: File, more: string[] = []): Promise<ReadResult> {
     const a = activeRef.current
     if (!a || readBusyRef.current) return 'skipped'
     let result: ReadResult = 'failed'
@@ -966,7 +974,7 @@ function App() {
         .map(content => ({ kind: 'file', content }))
       const body = answer
         ? {
-            task: 'image', mode: a.mode, image: b64, style: settingsRef.current.style,
+            task: 'image', mode: a.mode, image: b64, images: more, style: settingsRef.current.style,
             // the recent conversation, plus background and language, so "solve number 3" or Kiswahili replies are respected
             notes: [...notesRef.current.slice(-12).filter(n => !n.content.startsWith('[File: ')).map(n => ({ kind: n.kind, content: n.content })), ...shared, ...buildContext({ prep: '', lang: langRef.current, quick: null, skills: skillsFor(recentQuery()) })]
           }
