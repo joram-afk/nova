@@ -26,6 +26,7 @@ export const THEME_KEY = 'nova-theme'
 
 export const THEMES = [
   { id: 'midnight', name: 'Midnight' },
+  { id: 'orbit', name: 'Orbit' },
   { id: 'light', name: 'Light' },
   { id: 'ocean', name: 'Ocean' },
   { id: 'forest', name: 'Forest' },
