@@ -17,6 +17,20 @@ data class Note(val kind: String, val content: String, val id: String = "")
 class Api(context: Context) {
     private val store = context.getSharedPreferences("auth", Context.MODE_PRIVATE)
     val signedIn get() = store.contains("access")
+    var settings = JSONObject() // the account's preferences, shared with the website
+        private set
+
+    fun user(): JSONObject = JSONObject(authed("GET", "$DB/auth/v1/user")).also {
+        settings = it.optJSONObject("user_metadata")?.optJSONObject("settings") ?: JSONObject()
+    }
+    fun updateUser(body: JSONObject) { authed("PUT", "$DB/auth/v1/user", body.toString()) }
+    fun saveSetting(key: String, value: Any) {
+        user() // start from the newest copy, so changes made on the website are kept
+        settings.put(key, value)
+        updateUser(JSONObject().put("data", JSONObject().put("settings", settings)))
+    }
+    fun deleteAllChats() { authed("DELETE", "$DB/rest/v1/sessions?id=not.is.null") }
+    fun deleteAccount() { authed("POST", "$SITE/api/delete-account", "{}") }
 
     private fun call(method: String, url: String, body: String?, token: String?): Pair<Int, String> {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -107,7 +121,7 @@ class Api(context: Context) {
     fun ask(history: List<Note>, web: Boolean): String {
         val notes = JSONArray()
         history.takeLast(20).forEach { notes.put(JSONObject().put("kind", it.kind).put("content", it.content)) }
-        val body = JSONObject().put("mode", "Meeting").put("notes", notes).put("style", "short").put("web", web).put("timeZone", TimeZone.getDefault().id)
+        val body = JSONObject().put("mode", "Meeting").put("notes", notes).put("style", settings.optString("style", "short")).put("web", web).put("timeZone", TimeZone.getDefault().id)
         return JSONObject(authed("POST", "$SITE/api/assist", body.toString())).getString("text")
     }
 }

@@ -53,7 +53,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,21 +67,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Theme = darkColorScheme(
-    primary = Color(0xFFA892FF), onPrimary = Color(0xFF141022),
-    background = Color(0xFF0C0D12), surface = Color(0xFF0C0D12), surfaceVariant = Color(0xFF221F38)
-)
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val api = Api(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = Theme) {
+            val local = getSharedPreferences("ui", MODE_PRIVATE)
+            var theme by remember { mutableStateOf(local.getString("theme", "orbit") ?: "orbit") }
+            fun pick(id: String) { theme = id; local.edit().putString("theme", id).apply() }
+            MaterialTheme(colorScheme = scheme(theme)) {
                 Surface(Modifier.fillMaxSize()) {
                     var signedIn by remember { mutableStateOf(api.signedIn) }
-                    if (signedIn) Home(api) { api.signOut(); signedIn = false } else Login(api) { signedIn = true }
+                    var settings by remember { mutableStateOf(false) }
+                    fun out() { api.signOut(); signedIn = false; settings = false }
+                    if (signedIn) {
+                        LaunchedEffect(Unit) {
+                            runCatching { withContext(Dispatchers.IO) { api.user() } }
+                            api.settings.optString("theme").takeIf { it in THEMES }?.let { pick(it) }
+                        }
+                        if (settings) SettingsScreen(api, theme, ::pick, { settings = false }, ::out)
+                        else Home(api) { settings = true }
+                    } else Login(api) { signedIn = true }
                 }
             }
         }
@@ -121,7 +128,7 @@ private fun Login(api: Api, done: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Home(api: Api, signOut: () -> Unit) {
+private fun Home(api: Api, openSettings: () -> Unit) {
     var chats by remember { mutableStateOf(listOf<Chat>()) }
     var chat by remember { mutableStateOf<Chat?>(null) }
     var notes by remember { mutableStateOf(listOf<Note>()) }
@@ -217,7 +224,7 @@ private fun Home(api: Api, signOut: () -> Unit) {
     }
 
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
-        ModalDrawerSheet(drawerContainerColor = Color(0xFF10131A)) {
+        ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer) {
             Text("JC AI", Modifier.padding(20.dp), fontSize = 24.sp, fontWeight = FontWeight.Bold)
             OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true,
                 placeholder = { Text("Search chats") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(16.dp))
@@ -228,7 +235,7 @@ private fun Home(api: Api, signOut: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.SpaceBetween) {
-                OutlinedIconButton(onClick = signOut) { Icon(Icons.AutoMirrored.Outlined.Logout, "Sign out") }
+                OutlinedIconButton(onClick = openSettings) { Icon(Icons.Outlined.Settings, "Settings") }
                 FilledIconButton(onClick = { open(null) }) { Icon(Icons.Outlined.EditNote, "New chat") }
             }
         }
@@ -253,7 +260,7 @@ private fun Home(api: Api, signOut: () -> Unit) {
                 bottomBar = {
                     Column(Modifier.navigationBarsPadding().padding(12.dp)) {
                         if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
-                        Surface(shape = RoundedCornerShape(26.dp), color = Color(0xFF151823), border = BorderStroke(1.dp, Color(0xFF2A2F40))) {
+                        Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                             Column(Modifier.padding(8.dp)) {
                                 TextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ask JC AI anything") }, maxLines = 5,
                                     colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
@@ -296,7 +303,7 @@ private fun Home(api: Api, signOut: () -> Unit) {
                                 SelectionContainer { Text(n.content, Modifier.padding(16.dp, 11.dp)) }
                             }
                         } else Column {
-                            Text("JC AI", color = Color(0xFF7FE0A8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("JC AI", color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             val part = if (n.id == typing) n.content.take(shown) else n.content
                             SelectionContainer { Text(pretty(part), lineHeight = 25.sp) }
                             if (n.id != typing) Row {
@@ -340,15 +347,18 @@ private fun Thinking() {
 
 // the website's faint network pattern
 @Composable
-private fun Network() = Canvas(Modifier.fillMaxSize()) {
+private fun Network() {
+    val accent = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxSize()) {
     val r = java.util.Random(5)
     val step = 90.dp.toPx()
     val points = (0..(size.height / step).toInt()).flatMap { y ->
         (0..(size.width / step).toInt()).map { x -> Offset(x * step + r.nextFloat() * step / 2, y * step + r.nextFloat() * step / 2) }
     }
     points.forEachIndexed { i, a ->
-        drawCircle(Color(0xFFA892FF).copy(alpha = 0.12f), 2.dp.toPx(), a)
-        points.drop(i + 1).filter { (it - a).getDistance() < step * 1.25f }.forEach { drawLine(Color(0xFFA892FF).copy(alpha = 0.07f), a, it) }
+        drawCircle(accent.copy(alpha = 0.12f), 2.dp.toPx(), a)
+        points.drop(i + 1).filter { (it - a).getDistance() < step * 1.25f }.forEach { drawLine(accent.copy(alpha = 0.07f), a, it) }
+    }
     }
 }
 
